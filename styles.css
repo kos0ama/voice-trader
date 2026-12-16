@@ -531,6 +531,32 @@ input[type="range"]:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+/* 各チャンネル下の音源切り替えボタン */
+.track-btn {
+  appearance: none;
+  width: calc(var(--strip-w) - 2px);
+  max-width: 100%;
+  padding: 2px 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--muted);
+  font: inherit;
+  font-size: 9px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.track-btn.active {
+  color: #02201b;
+  background: linear-gradient(180deg, #4ee8c4, #1fae96);
+  border-color: transparent;
+}
+
 .channel-meta output {
   color: var(--accent-2);
   font-weight: 600;

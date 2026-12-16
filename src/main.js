@@ -44,7 +44,8 @@ const el = {
   resetBtn: $('resetBtn'),
   demoBtn: $('demoBtn'),
   separateBtn: $('separateBtn'),
-  trackSwitch: $('trackSwitch'),
+  mixFader: $('mixFader'),
+  mixFaderOut: $('mixFaderOut'),
   vocalFader: $('vocalFader'),
   vocalFaderOut: $('vocalFaderOut'),
   instrumentFader: $('instrumentFader'),
@@ -100,7 +101,7 @@ const app = {
   separating: false,
   separationAvailable: false,
   playTrack: 'mix',
-  mixer: { vocals: 100, instrumental: 100 },
+  mixer: { mix: 100, vocals: 100, instrumental: 100 },
   rangeAuto: true,
   autoLo: 45,
   autoHi: 69,
@@ -172,7 +173,6 @@ async function loadReference({ name, buffer }) {
   app.ref = null;
   app.playPos = 0;
   app.playTrack = 'mix';
-  el.trackSwitch.classList.add('hidden');
   updateTransport();
   setStatus('原曲の音程を解析しています…');
 
@@ -272,7 +272,6 @@ async function applyStems(vocals, instrumental) {
   app.playTrack = 'instrumental';
   app.playPos = 0;
   resetSession();
-  el.trackSwitch.classList.remove('hidden');
   setMixer('vocals', 0);
   setMixer('instrumental', 100);
   updateTrackSwitch();
@@ -341,6 +340,7 @@ async function loadBundle(file, array) {
 
   // 保存時のミキサー位置を復元する
   if (bundle.mixer) {
+    setMixer('mix', bundle.mixer.mix ?? 100);
     setMixer('vocals', bundle.mixer.vocals ?? 0);
     setMixer('instrumental', bundle.mixer.instrumental ?? 100);
     syncPresetFromMixer();
@@ -363,14 +363,14 @@ function refreshMeter(input) {
   input.closest('.channel-strip')?.style.setProperty('--level', `${(ratio * 100).toFixed(1)}%`);
 }
 
-// 音量チャンネル（ボーカル・伴奏）のメーターは実際の音声レベルで動かす
+// 音量チャンネル（原曲・ボーカル・伴奏）のメーターは実際の音声レベルで動かす
 const meterData = new Uint8Array(1024);
-const meterLevel = { vocals: 0, instrumental: 0 };
+const meterLevel = { mix: 0, vocals: 0, instrumental: 0 };
 
 function updateLiveMeters() {
   const analysers = app.playback?.analysers;
-  for (const track of ['vocals', 'instrumental']) {
-    const input = track === 'vocals' ? el.vocalFader : el.instrumentFader;
+  for (const track of ['mix', 'vocals', 'instrumental']) {
+    const { input } = mixerControls(track);
     let target = 0;
     const analyser = analysers?.[track];
     if (analyser) {
@@ -394,8 +394,7 @@ function updateLiveMeters() {
 function setMixer(track, value) {
   const level = Math.round(clamp(Number(value) || 0, 0, 100));
   app.mixer[track] = level;
-  const input = track === 'vocals' ? el.vocalFader : el.instrumentFader;
-  const output = track === 'vocals' ? el.vocalFaderOut : el.instrumentFaderOut;
+  const { input, output } = mixerControls(track);
   if (input.value !== String(level)) input.value = String(level);
   output.textContent = String(level);
 
@@ -403,6 +402,12 @@ function setMixer(track, value) {
   if (gain && app.ctx) {
     gain.gain.setTargetAtTime(mixerGain(level), app.ctx.currentTime, 0.02);
   }
+}
+
+function mixerControls(track) {
+  if (track === 'mix') return { input: el.mixFader, output: el.mixFaderOut };
+  if (track === 'vocals') return { input: el.vocalFader, output: el.vocalFaderOut };
+  return { input: el.instrumentFader, output: el.instrumentFaderOut };
 }
 
 /** 原曲／カラオケ／ボーカルのプリセットをフェーダーに反映する。 */
@@ -433,7 +438,7 @@ function syncPresetFromMixer() {
 }
 
 function updateTrackSwitch() {
-  for (const button of el.trackSwitch.querySelectorAll('button[data-track]')) {
+  for (const button of document.querySelectorAll('.track-btn[data-track]')) {
     button.classList.toggle('active', button.dataset.track === app.playTrack);
   }
 }
@@ -484,6 +489,17 @@ async function startPlayback() {
   const analysers = {};
   let leader = null;
 
+  // 原曲（マスター）チャンネル: 全体の音量と実音量メーター
+  const masterGain = app.ctx.createGain();
+  masterGain.gain.value = mixerGain(app.mixer.mix);
+  const masterAnalyser = app.ctx.createAnalyser();
+  masterAnalyser.fftSize = 1024;
+  masterAnalyser.smoothingTimeConstant = 0.4;
+  masterGain.connect(masterAnalyser);
+  masterAnalyser.connect(app.ctx.destination);
+  gains.mix = masterGain;
+  analysers.mix = masterAnalyser;
+
   if (app.ref.vocalsBuffer && app.ref.instrumentalBuffer) {
     // 分離済み: ボーカルと伴奏を同時に再生し、ミキサーのゲインで音量を決める
     for (const track of ['vocals', 'instrumental']) {
@@ -495,7 +511,7 @@ async function startPlayback() {
       analyser.fftSize = 1024;
       analyser.smoothingTimeConstant = 0.4;
       gain.connect(analyser);
-      analyser.connect(app.ctx.destination);
+      analyser.connect(masterGain);
 
       const source = app.ctx.createBufferSource();
       source.buffer = track === 'vocals' ? app.ref.vocalsBuffer : app.ref.instrumentalBuffer;
@@ -510,7 +526,7 @@ async function startPlayback() {
   } else {
     const source = app.ctx.createBufferSource();
     source.buffer = app.ref.buffer;
-    source.connect(app.ctx.destination);
+    source.connect(masterGain);
     source.start(startAt, offset);
     sources.push(source);
     leader = source;
@@ -590,6 +606,7 @@ function updateTransport() {
   el.micBtn.textContent = app.micRunning ? 'マイク停止' : 'マイク開始';
   el.playBtn.classList.toggle('playing', app.playing);
   const hasStems = !!app.ref?.instrumentalBuffer;
+  el.mixFader.disabled = !app.ref;
   el.vocalFader.disabled = !hasStems;
   el.instrumentFader.disabled = !hasStems;
   el.separateBtn.disabled = !app.ref || !app.separationAvailable || app.separating;
@@ -1026,7 +1043,12 @@ el.saveBtn.addEventListener('click', saveBundle);
 el.saveName.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') saveBundle();
 });
-el.trackSwitch.addEventListener('click', onTrackSwitch);
+for (const button of document.querySelectorAll('.track-btn')) {
+  button.addEventListener('click', onTrackSwitch);
+}
+el.mixFader.addEventListener('input', () => {
+  setMixer('mix', el.mixFader.value);
+});
 el.vocalFader.addEventListener('input', () => {
   setMixer('vocals', el.vocalFader.value);
   syncPresetFromMixer();

@@ -101,10 +101,19 @@
       <div class="mixer-strips">
         <div class="channel">
           <div class="channel-strip">
+            <input id="mixFader" class="fader" type="range" min="0" max="100" value="100" orient="vertical" aria-label="原曲の音量">
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>原曲</span><output id="mixFaderOut" for="mixFader">100</output></div>
+          <button class="track-btn active" type="button" data-track="mix">原曲</button>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
             <input id="vocalFader" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="ボーカルの音量" disabled>
             <div class="meter" aria-hidden="true"></div>
           </div>
           <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">0</output></div>
+          <button class="track-btn" type="button" data-track="vocals">ボーカル</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
@@ -112,62 +121,7 @@
             <div class="meter" aria-hidden="true"></div>
           </div>
           <div class="channel-meta"><span>伴奏</span><output id="instrumentFaderOut" for="instrumentFader">100</output></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader1" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備1" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備1</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader2" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備2" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備2</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader3" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備3" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備3</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader4" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備4" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備4</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader5" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備5" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備5</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader6" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備6" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備6</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader7" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備7" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備7</span></div>
-        </div>
-        <div class="channel">
-          <div class="channel-strip">
-            <input id="spareFader8" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備8" disabled>
-            <div class="meter" aria-hidden="true"></div>
-          </div>
-          <div class="channel-meta"><span>予備8</span></div>
+          <button class="track-btn" type="button" data-track="instrumental">カラオケ</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
@@ -204,11 +158,6 @@
       <div class="mixer-controls">
         <button id="micBtn" class="btn primary" type="button">マイク開始</button>
         <button id="resetBtn" class="btn ghost" type="button">リセット</button>
-        <div id="trackSwitch" class="seg hidden" role="group" aria-label="再生する音源">
-          <button data-track="mix" class="active" type="button">原曲</button>
-          <button data-track="instrumental" type="button">カラオケ</button>
-          <button data-track="vocals" type="button">ボーカル</button>
-        </div>
       </div>
     </section>
 
