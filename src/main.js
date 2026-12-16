@@ -37,6 +37,10 @@ const el = {
   video: $('video'),
   micBtn: $('micBtn'),
   playBtn: $('playBtn'),
+  rewBtn: $('rewBtn'),
+  ffBtn: $('ffBtn'),
+  stopBtn: $('stopBtn'),
+  seek: $('seek'),
   resetBtn: $('resetBtn'),
   demoBtn: $('demoBtn'),
   separateBtn: $('separateBtn'),
@@ -89,6 +93,7 @@ const app = {
   playing: false,
   playback: null,
   playPos: 0,
+  seeking: false,
   offsetSec: 0,
   sensitivity: 55,
   melodyPriority: true,
@@ -574,8 +579,14 @@ async function seek(t) {
 }
 
 function updateTransport() {
-  el.playBtn.disabled = !app.ref || app.mode === 'free';
-  el.playBtn.textContent = app.playing ? '一時停止' : '再生';
+  const canPlay = !!app.ref && app.mode !== 'free';
+  el.playBtn.disabled = !canPlay;
+  el.rewBtn.disabled = !canPlay;
+  el.ffBtn.disabled = !canPlay;
+  el.stopBtn.disabled = !canPlay;
+  el.seek.disabled = !canPlay;
+  if (app.ref) el.seek.max = String(app.ref.duration);
+  el.playBtn.setAttribute('aria-label', app.playing ? '一時停止' : '再生');
   el.micBtn.textContent = app.micRunning ? 'マイク停止' : 'マイク開始';
   el.playBtn.classList.toggle('playing', app.playing);
   const hasStems = !!app.ref?.instrumentalBuffer;
@@ -923,10 +934,16 @@ function syncVideo() {
   }
 }
 
+function syncSeek() {
+  if (!app.ref || app.seeking) return;
+  el.seek.value = String(clamp(refTimeNow(), 0, app.ref.duration));
+}
+
 function loop() {
   const now = app.mode === 'practice' ? refTimeNow() : freeTimeNow();
   demoTick();
   syncVideo();
+  syncSeek();
   updateLiveMeters();
   roll.render(buildView(now));
   updateHud(now);
@@ -988,6 +1005,21 @@ el.videoFile.addEventListener('change', () => {
 
 el.micBtn.addEventListener('click', toggleMic);
 el.playBtn.addEventListener('click', togglePlayback);
+el.rewBtn.addEventListener('click', () => seek(refTimeNow() - 5));
+el.ffBtn.addEventListener('click', () => seek(refTimeNow() + 5));
+el.stopBtn.addEventListener('click', async () => {
+  pausePlayback();
+  await seek(0);
+});
+// つまみを動かしている間はループからの位置更新を止め、離した時点でシークする
+el.seek.addEventListener('pointerdown', () => { app.seeking = true; });
+window.addEventListener('pointerup', () => { app.seeking = false; });
+window.addEventListener('pointercancel', () => { app.seeking = false; });
+el.seek.addEventListener('input', () => {
+  if (!app.ref) return;
+  el.timeLabel.textContent = `${formatTime(Number(el.seek.value))} / ${formatTime(app.ref.duration)}`;
+});
+el.seek.addEventListener('change', () => { seek(Number(el.seek.value)); });
 el.demoBtn.addEventListener('click', toggleDemo);
 el.separateBtn.addEventListener('click', separateVocals);
 el.saveBtn.addEventListener('click', saveBundle);

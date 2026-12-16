@@ -319,6 +319,61 @@ input[type="range"]:disabled {
 
 .legend-hint { margin-left: auto; opacity: 0.75; }
 
+/* 再生コントロール（CD プレイヤー風） */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.transport-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s, color 0.15s, opacity 0.2s;
+}
+
+.transport-btn svg { width: 16px; height: 16px; fill: currentColor; }
+
+.transport-btn:disabled { opacity: 0.35; cursor: default; }
+
+.transport-btn.playing {
+  color: #02201b;
+  background: linear-gradient(180deg, #4ee8c4, #1fae96);
+  border-color: transparent;
+}
+
+.transport-btn .icon-pause { display: none; }
+.transport-btn.playing .icon-play { display: none; }
+.transport-btn.playing .icon-pause { display: block; }
+
+.seek {
+  flex: 1 1 auto;
+  min-width: 70px;
+  height: 30px;
+  margin: 0 4px;
+  accent-color: #3fe0c5;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.seek:disabled { opacity: 0.35; cursor: default; }
+
 .video-area { padding: 8px; }
 
 .singer-video {
@@ -557,6 +612,7 @@ input[type="range"]:disabled {
 @media (hover: hover) and (pointer: fine) {
   .btn.ghost:hover { background: rgba(255, 255, 255, 0.08); }
   .file-btn:hover { background: rgba(255, 255, 255, 0.08); }
+  .transport-btn:not(:disabled):not(.playing):hover { background: rgba(255, 255, 255, 0.12); }
 }
 
 .btn.ghost.active {
@@ -652,7 +708,7 @@ input[type="range"]:disabled {
   cursor: pointer;
 }
 
-input[type="range"]:not(.fader) {
+input[type="range"]:not(.fader):not(.seek) {
   width: 100%;
   accent-color: #3fe0c5;
   cursor: pointer;
