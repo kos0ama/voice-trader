@@ -319,15 +319,13 @@ input[type="range"]:disabled {
 
 .legend-hint { margin-left: auto; opacity: 0.75; }
 
-/* 再生コントロール（CD プレイヤー風） */
+/* ミキサー下の再生コントロール（CD プレイヤー風） */
 .transport {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 260px;
   min-width: 0;
-  max-width: 560px;
-  margin: 0 auto;
+  margin-top: 8px;
 }
 
 .transport-btn {
@@ -394,8 +392,8 @@ input[type="range"]:disabled {
 
 .mixer-auto {
   display: flex;
-  justify-content: center;
-  padding: 10px 0 2px;
+  justify-content: flex-end;
+  padding: 10px 2px 2px;
 }
 
 .mixer-strips {
