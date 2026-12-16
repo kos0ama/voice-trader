@@ -330,14 +330,6 @@ input[type="range"]:disabled {
   margin: 0 auto;
 }
 
-.mixer-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 2px 2px;
-}
-
 .transport-btn {
   appearance: none;
   display: inline-flex;
@@ -398,12 +390,6 @@ input[type="range"]:disabled {
 /* ミキサー: 1channel 画像を横に並べ、その上で fader 画像のつまみを上下に動かす */
 .mixer-panel {
   padding: 10px;
-}
-
-.mixer-auto {
-  display: flex;
-  justify-content: flex-end;
-  padding: 10px 2px 2px;
 }
 
 .mixer-strips {
@@ -542,7 +528,7 @@ input[type="range"]:disabled {
   background: rgba(255, 255, 255, 0.045);
   color: var(--muted);
   font: inherit;
-  font-size: 9px;
+  font-size: 8px;
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
@@ -556,6 +542,19 @@ input[type="range"]:disabled {
   background: linear-gradient(180deg, #4ee8c4, #1fae96);
   border-color: transparent;
 }
+
+/* マイク開始は主要操作なので目立たせる */
+.mic-btn {
+  color: #02201b;
+  background: linear-gradient(180deg, #4ee8c4, #1fae96);
+  border-color: transparent;
+}
+
+.mic-btn.active {
+  background: linear-gradient(180deg, #ffd166, #e0a93c);
+}
+
+/* マイク開始は主要操作なので目立たせる */
 
 .channel-meta output {
   color: var(--accent-2);

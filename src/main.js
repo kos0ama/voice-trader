@@ -63,7 +63,7 @@ const el = {
   rangeCenterOut: $('rangeCenterOut'),
   rangeSpan: $('rangeSpan'),
   rangeSpanOut: $('rangeSpanOut'),
-  autoRange: $('autoRange'),
+  autoRangeBtn: $('autoRangeBtn'),
   rangeLabel: $('rangeLabel'),
   status: $('status'),
   modePractice: $('modePractice'),
@@ -604,6 +604,7 @@ function updateTransport() {
   if (app.ref) el.seek.max = String(app.ref.duration);
   el.playBtn.setAttribute('aria-label', app.playing ? '一時停止' : '再生');
   el.micBtn.textContent = app.micRunning ? 'マイク停止' : 'マイク開始';
+  el.micBtn.classList.toggle('active', app.micRunning);
   el.playBtn.classList.toggle('playing', app.playing);
   const hasStems = !!app.ref?.instrumentalBuffer;
   el.mixFader.disabled = !app.ref;
@@ -1090,8 +1091,10 @@ el.melodyPriority.addEventListener('change', async () => {
 
 el.rangeCenter.addEventListener('input', applyRange);
 el.rangeSpan.addEventListener('input', applyRange);
-el.autoRange.addEventListener('change', () => {
-  app.rangeAuto = el.autoRange.checked;
+el.autoRangeBtn.addEventListener('click', () => {
+  app.rangeAuto = !app.rangeAuto;
+  el.autoRangeBtn.classList.toggle('active', app.rangeAuto);
+  el.autoRangeBtn.setAttribute('aria-pressed', String(app.rangeAuto));
   applyRange();
 });
 
