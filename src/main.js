@@ -694,14 +694,16 @@ function onMicFrame(raw) {
   const processed = app.smoother.push(raw);
   if (!processed) return;
 
+  // マイクフレームの時刻は tCtx（AudioContext の時間）
+  const frameTime = processed.tCtx ?? processed.t;
   let t;
   if (app.mode === 'practice') {
     // 再生中は曲の時間、停止中は現在の再生位置に表示する
     t = app.playing && app.playback
-      ? processed.t - app.playback.startedAt + app.playback.offset - app.offsetSec
+      ? frameTime - app.playback.startedAt + app.playback.offset - app.offsetSec
       : app.playPos;
   } else {
-    t = processed.t - app.micStartCtx;
+    t = frameTime - app.micStartCtx;
     app.lastFreeT = Math.max(app.lastFreeT, t);
   }
 
