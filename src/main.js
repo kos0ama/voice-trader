@@ -659,8 +659,8 @@ async function toggleMic() {
     app.smoother.reset();
     updateTransport();
     setStatus(
-      app.mode === 'practice' && !app.playing
-        ? 'マイク入力中。「再生」を押すとライブ音程が表示されます。'
+      app.mode === 'practice'
+        ? 'マイク入力中。音程は再生位置に表示されます。「再生」で曲に合わせて流れます。'
         : 'マイク入力中。ヘッドホンで原曲を聞きながら歌うと精度が上がります。',
     );
   } catch (error) {
@@ -669,22 +669,37 @@ async function toggleMic() {
   }
 }
 
+// マイク感度チャンネルのメーターには、マイク入力の大きさを表示する
+let micMeterLevel = 0;
+
+function updateMicMeter(rms) {
+  const db = 20 * Math.log10(rms || 1e-6);
+  const target = clamp((db + 48) / 48, 0, 1) * 100;
+  micMeterLevel = Math.max(target, micMeterLevel * 0.85);
+  el.sensitivity.closest('.channel-strip')?.style.setProperty('--level', `${micMeterLevel.toFixed(1)}%`);
+}
+
 function stopMic() {
   app.mic?.stop();
   app.mic = null;
   app.micRunning = false;
   app.lastFreeT = freeTimeNow();
+  micMeterLevel = 0;
+  refreshMeter(el.sensitivity);
   updateTransport();
 }
 
 function onMicFrame(raw) {
+  updateMicMeter(raw.rms);
   const processed = app.smoother.push(raw);
   if (!processed) return;
 
   let t;
   if (app.mode === 'practice') {
-    if (!app.playing || !app.playback) return;
-    t = processed.t - app.playback.startedAt + app.playback.offset - app.offsetSec;
+    // 再生中は曲の時間、停止中は現在の再生位置に表示する
+    t = app.playing && app.playback
+      ? processed.t - app.playback.startedAt + app.playback.offset - app.offsetSec
+      : app.playPos;
   } else {
     t = processed.t - app.micStartCtx;
     app.lastFreeT = Math.max(app.lastFreeT, t);
@@ -718,30 +733,36 @@ function ingestFrame(frame) {
   }
 
   if (app.mode === 'practice' && app.ref) {
-    if (!app.playing) return;
     frame.t = clamp(frame.t, 0, app.ref.duration);
     const refFrame = frameAt(app.ref, frame.t);
-    if (refFrame?.hz) {
-      if (frame.hz) {
-        frame.cents = centsBetween(frame.hz, refFrame.hz);
-        app.tracker.add(frame.cents, dt);
-        app.missRun = 0;
-        app.lastCompare = { t: frame.t, cents: frame.cents };
-      } else {
-        app.missRun += dt;
-        // 一瞬の息継ぎは減点しない。0.15 秒以上歌えていない場合だけ減点。
-        if (app.missRun > 0.15) app.tracker.addMiss(dt);
-        app.lastCompare = { t: frame.t, cents: null };
+    if (app.playing) {
+      if (refFrame?.hz) {
+        if (frame.hz) {
+          frame.cents = centsBetween(frame.hz, refFrame.hz);
+          app.tracker.add(frame.cents, dt);
+          app.missRun = 0;
+          app.lastCompare = { t: frame.t, cents: frame.cents };
+        } else {
+          app.missRun += dt;
+          // 一瞬の息継ぎは減点しない。0.15 秒以上歌えていない場合だけ減点。
+          if (app.missRun > 0.15) app.tracker.addMiss(dt);
+          app.lastCompare = { t: frame.t, cents: null };
+        }
       }
+    } else if (frame.hz) {
+      // 停止中は採点せず、現在位置の基準音とのずれだけ色に反映する
+      frame.cents = refFrame?.hz ? centsBetween(frame.hz, refFrame.hz) : null;
     }
   }
 
-  app.liveFrames.push({
-    t: frame.t,
-    hz: frame.hz,
-    clarity: frame.clarity,
-    cents: frame.cents ?? null,
-  });
+  const entry = { t: frame.t, hz: frame.hz, clarity: frame.clarity, cents: frame.cents ?? null };
+  const last = app.liveFrames.at(-1);
+  if (!app.playing && last && Math.abs(last.t - entry.t) < 1e-6) {
+    // 停止中は同じ位置に重ねず、最新の 1 フレームだけ表示する
+    app.liveFrames[app.liveFrames.length - 1] = entry;
+  } else {
+    app.liveFrames.push(entry);
+  }
   if (app.liveFrames.length > 6000) {
     app.liveFrames.splice(0, app.liveFrames.length - 6000);
   }
