@@ -30,6 +30,14 @@ await mkdir(stemsRoot, { recursive: true });
 
 let separationBusy = false;
 
+// 別オリジン（GitHub Pages など）から API を呼べるようにする
+const corsHeaders = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+  'access-control-max-age': '86400',
+};
+
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -161,6 +169,15 @@ async function handleSeparate(req, res) {
 async function handleRequest(req, res) {
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');
+
+    // API は CORS を許可する（Pages やトンネル経由の別オリジンから使うため）
+    if (url.pathname.startsWith('/api/')) {
+      for (const [key, value] of Object.entries(corsHeaders)) res.setHeader(key, value);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204).end();
+        return;
+      }
+    }
 
     if (url.pathname === '/api/separation') {
       const available = await separationAvailable();

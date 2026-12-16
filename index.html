@@ -169,6 +169,11 @@
         <button id="saveBtn" class="btn ghost" type="button" disabled>名前を付けて保存</button>
         <span class="save-hint">分離済みの原曲を 1 ファイルにまとめます。次回は「ファイルを開く」で読み込めます。</span>
       </div>
+      <div class="control-row">
+        <input id="apiBase" class="text-input" type="url" placeholder="分離 API の URL（例: https://xxxx.trycloudflare.com）" aria-label="分離 API の URL">
+        <button id="apiApplyBtn" class="btn ghost" type="button">API を接続</button>
+        <span class="save-hint">別の PC で動く分離サーバーを使うときに設定します。</span>
+      </div>
     </section>
 
     <p id="status" class="status">

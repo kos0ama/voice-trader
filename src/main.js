@@ -54,6 +54,8 @@ const el = {
   videoFile: $('videoFile'),
   saveName: $('saveName'),
   saveBtn: $('saveBtn'),
+  apiBase: $('apiBase'),
+  apiApplyBtn: $('apiApplyBtn'),
   offset: $('offset'),
   offsetOut: $('offsetOut'),
   sensitivity: $('sensitivity'),
@@ -95,6 +97,7 @@ const app = {
   playback: null,
   playPos: 0,
   seeking: false,
+  apiBase: '',
   offsetSec: 0,
   sensitivity: 55,
   melodyPriority: true,
@@ -221,7 +224,7 @@ async function separateVocals() {
 
   try {
     const wav = encodeWav(app.ref.buffer);
-    const response = await fetch('/api/separate', {
+    const response = await fetch(apiUrl('/api/separate'), {
       method: 'POST',
       headers: { 'content-type': 'audio/wav' },
       body: wav,
@@ -230,11 +233,11 @@ async function separateVocals() {
     const info = await response.json();
 
     const [vocalsBytes, instrumentalBytes] = await Promise.all([
-      fetch(info.vocals).then((r) => {
+      fetch(apiUrl(info.vocals)).then((r) => {
         if (!r.ok) throw new Error('ボーカルの取得に失敗しました');
         return r.arrayBuffer();
       }),
-      fetch(info.instrumental).then((r) => {
+      fetch(apiUrl(info.instrumental)).then((r) => {
         if (!r.ok) throw new Error('伴奏の取得に失敗しました');
         return r.arrayBuffer();
       }),
@@ -1097,6 +1100,10 @@ el.saveBtn.addEventListener('click', () => {
 el.saveName.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') el.saveBtn.click();
 });
+el.apiApplyBtn.addEventListener('click', () => setApiBase(el.apiBase.value));
+el.apiBase.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') setApiBase(el.apiBase.value);
+});
 for (const button of document.querySelectorAll('.track-btn')) {
   button.addEventListener('click', onTrackSwitch);
 }
@@ -1164,14 +1171,49 @@ document.addEventListener('keydown', (event) => {
 // 開発・動作確認用のフック（コンソールから状態を確認できる）
 window.__voiceTrader = { app, roll, ingestFrame, buildBundle };
 
+// ---------------------------------------------------------------- 分離 API の接続先
+
+function apiUrl(path) {
+  const base = app.apiBase.replace(/\/+$/, '');
+  return base ? base + path : path;
+}
+
+function checkSeparation() {
+  fetch(apiUrl('/api/separation'))
+    .then((response) => response.json())
+    .then((info) => {
+      app.separationAvailable = !!info.available;
+      updateTransport();
+    })
+    .catch(() => {
+      app.separationAvailable = false;
+      updateTransport();
+    });
+}
+
+function setApiBase(value) {
+  app.apiBase = value.trim();
+  el.apiBase.value = app.apiBase;
+  try {
+    localStorage.setItem('voiceTrader.apiBase', app.apiBase);
+  } catch {
+    /* 保存できなくても動作に影響はない */
+  }
+  checkSeparation();
+}
+
+// 保存済みの API URL を読み込む（?api=... 付きのリンクでも設定できる）
+try {
+  const fromUrl = new URLSearchParams(location.search).get('api');
+  if (fromUrl) localStorage.setItem('voiceTrader.apiBase', fromUrl.trim());
+  app.apiBase = (fromUrl ?? localStorage.getItem('voiceTrader.apiBase') ?? '').trim();
+} catch {
+  app.apiBase = '';
+}
+el.apiBase.value = app.apiBase;
+
 // サーバー側の音源分離が使えるか確認する
-fetch('/api/separation')
-  .then((response) => response.json())
-  .then((info) => {
-    app.separationAvailable = !!info.available;
-    updateTransport();
-  })
-  .catch(() => {});
+checkSeparation();
 
 updateTransport();
 applyRange();
