@@ -117,6 +117,7 @@ const app = {
   lastDemoAt: -1,
   frameDt: 0.0116,
   videoUrl: null,
+  videoBlob: null,
 };
 
 const roll = new PianoRoll(el.roll, { onSeek: seek });
@@ -282,26 +283,35 @@ async function applyStems(vocals, instrumental) {
 // ---------------------------------------------------------------- 保存と呼び出し
 
 /** 現在の原曲と分離音源から保存用バンドルを組み立てる。 */
-function buildBundle() {
+async function buildBundle() {
   const name = el.saveName.value.trim() || app.ref.name.replace(/\.[^.]+$/, '') || '原曲';
+  const entries = [
+    { key: 'mix', data: encodeWav(app.ref.buffer) },
+    { key: 'vocals', data: encodeWav(app.ref.vocalsBuffer) },
+    { key: 'instrumental', data: encodeWav(app.ref.instrumentalBuffer) },
+  ];
+  // 動画も読み込み済みなら一緒に保存する
+  let videoMime;
+  if (app.videoBlob) {
+    entries.push({ key: 'video', data: await app.videoBlob.arrayBuffer() });
+    videoMime = app.videoBlob.type || 'video/mp4';
+  }
+
   const data = encodeBundle({
     name,
     createdAt: new Date().toISOString(),
     duration: app.ref.duration,
     mixer: { ...app.mixer },
-    entries: [
-      { key: 'mix', data: encodeWav(app.ref.buffer) },
-      { key: 'vocals', data: encodeWav(app.ref.vocalsBuffer) },
-      { key: 'instrumental', data: encodeWav(app.ref.instrumentalBuffer) },
-    ],
+    videoMime,
+    entries,
   });
   return { name, data };
 }
 
 /** 分離済みの原曲を 1 ファイル（.vtvoice）にまとめて保存する。 */
-function saveBundle() {
+async function saveBundle() {
   if (!app.ref?.instrumentalBuffer) return;
-  const { name, data } = buildBundle();
+  const { name, data } = await buildBundle();
 
   const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
@@ -326,6 +336,11 @@ async function loadBundle(file, array) {
   const mix = await app.ctx.decodeAudioData(bundle.entries.mix);
   await loadReference({ name, buffer: mix });
   if (!app.ref) return;
+
+  // 保存時に動画が入っていれば復元する
+  if (bundle.entries.video) {
+    setVideoSource(new Blob([bundle.entries.video], { type: bundle.videoMime || 'video/mp4' }));
+  }
 
   if (!bundle.entries.vocals || !bundle.entries.instrumental) {
     setStatus(`「${name}」を読み込みました。`);
@@ -970,12 +985,17 @@ function loop() {
 
 // ------------------------------------------------------------------------ 動画
 
-function loadVideoFile(file) {
+function setVideoSource(blob) {
   if (app.videoUrl) URL.revokeObjectURL(app.videoUrl);
-  app.videoUrl = URL.createObjectURL(file);
+  app.videoBlob = blob;
+  app.videoUrl = URL.createObjectURL(blob);
   el.video.src = app.videoUrl;
   el.videoArea.classList.remove('hidden');
   el.video.load();
+}
+
+function loadVideoFile(file) {
+  setVideoSource(file);
   setStatus('動画を読み込みました。原曲の再生に合わせて映像も同期します。');
 }
 
@@ -1040,9 +1060,14 @@ el.seek.addEventListener('input', () => {
 el.seek.addEventListener('change', () => { seek(Number(el.seek.value)); });
 el.demoBtn.addEventListener('click', toggleDemo);
 el.separateBtn.addEventListener('click', separateVocals);
-el.saveBtn.addEventListener('click', saveBundle);
+el.saveBtn.addEventListener('click', () => {
+  saveBundle().catch((error) => {
+    console.error(error);
+    setStatus(`保存に失敗しました: ${error.message}`, 'error');
+  });
+});
 el.saveName.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') saveBundle();
+  if (event.key === 'Enter') el.saveBtn.click();
 });
 for (const button of document.querySelectorAll('.track-btn')) {
   button.addEventListener('click', onTrackSwitch);

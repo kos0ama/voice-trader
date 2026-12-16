@@ -10,10 +10,12 @@ test('バンドルは名前と各エントリーを往復できる', () => {
     createdAt: '2026-12-15T00:00:00.000Z',
     duration: 12.5,
     mixer: { vocals: 30, instrumental: 80 },
+    videoMime: 'video/webm',
     entries: [
       { key: 'mix', data: bytes(1, 2, 3, 4) },
       { key: 'vocals', data: bytes(5, 6) },
       { key: 'instrumental', data: bytes(7, 8, 9) },
+      { key: 'video', data: bytes(10, 11) },
     ],
   });
 
@@ -21,10 +23,12 @@ test('バンドルは名前と各エントリーを往復できる', () => {
   const bundle = decodeBundle(data);
   assert.equal(bundle.name, 'テスト曲');
   assert.equal(bundle.duration, 12.5);
+  assert.equal(bundle.videoMime, 'video/webm');
   assert.deepEqual(bundle.mixer, { vocals: 30, instrumental: 80 });
   assert.deepEqual([...new Uint8Array(bundle.entries.mix)], [1, 2, 3, 4]);
   assert.deepEqual([...new Uint8Array(bundle.entries.vocals)], [5, 6]);
   assert.deepEqual([...new Uint8Array(bundle.entries.instrumental)], [7, 8, 9]);
+  assert.deepEqual([...new Uint8Array(bundle.entries.video)], [10, 11]);
 });
 
 test('バンドルでないデータは isBundle が false', () => {
