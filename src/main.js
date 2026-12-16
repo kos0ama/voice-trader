@@ -647,6 +647,7 @@ async function toggleMic() {
   }
   try {
     await ensureCtx();
+    setStatus('マイクを準備しています…');
     app.mic = await startMic(app.ctx, {
       onFrame: onMicFrame,
       onError: (error) => setStatus(`音声処理エラー: ${error.message}`, 'error'),
@@ -657,7 +658,11 @@ async function toggleMic() {
     app.frameDt = 512 / app.ctx.sampleRate;
     app.smoother.reset();
     updateTransport();
-    setStatus('マイク入力中。ヘッドホンで原曲を聞きながら歌うと精度が上がります。');
+    setStatus(
+      app.mode === 'practice' && !app.playing
+        ? 'マイク入力中。「再生」を押すとライブ音程が表示されます。'
+        : 'マイク入力中。ヘッドホンで原曲を聞きながら歌うと精度が上がります。',
+    );
   } catch (error) {
     console.error(error);
     setStatus(`マイクを使用できません: ${error.message || error.name}`, 'error');
