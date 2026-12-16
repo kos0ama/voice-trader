@@ -73,6 +73,22 @@
       <div class="roll-foot">
         <span class="legend"><i class="sw ref"></i>原曲基準</span>
         <span class="legend"><i class="sw live"></i>ライブ音程</span>
+        <div class="transport" role="group" aria-label="再生コントロール">
+          <button id="rewBtn" class="transport-btn" type="button" aria-label="巻き戻し（5秒）" title="5秒戻る" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6v12L2.5 12 11 6zm9.5 0v12L12 12l8.5-6z"/></svg>
+          </button>
+          <button id="playBtn" class="transport-btn" type="button" aria-label="再生" title="再生／一時停止" disabled>
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+          </button>
+          <button id="ffBtn" class="transport-btn" type="button" aria-label="早送り（5秒）" title="5秒進む" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6v12l8.5-6L13 6zM3.5 6v12L12 12 3.5 6z"/></svg>
+          </button>
+          <button id="stopBtn" class="transport-btn" type="button" aria-label="停止" title="停止" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5h11v11h-11z"/></svg>
+          </button>
+          <input id="seek" class="seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="再生位置" disabled>
+        </div>
         <span class="legend-hint">グラフをクリックで再生位置を移動</span>
       </div>
     </section>
@@ -185,26 +201,7 @@
       <div class="mixer-auto">
         <label class="check"><input id="autoRange" type="checkbox" checked> 音域を自動調整</label>
       </div>
-      <div class="transport" role="group" aria-label="再生コントロール">
-        <button id="rewBtn" class="transport-btn" type="button" aria-label="巻き戻し（5秒）" title="5秒戻る" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6v12L2.5 12 11 6zm9.5 0v12L12 12l8.5-6z"/></svg>
-        </button>
-        <button id="playBtn" class="transport-btn" type="button" aria-label="再生" title="再生／一時停止" disabled>
-          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
-          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
-        </button>
-        <button id="ffBtn" class="transport-btn" type="button" aria-label="早送り（5秒）" title="5秒進む" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6v12l8.5-6L13 6zM3.5 6v12L12 12 3.5 6z"/></svg>
-        </button>
-        <button id="stopBtn" class="transport-btn" type="button" aria-label="停止" title="停止" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5h11v11h-11z"/></svg>
-        </button>
-        <input id="seek" class="seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="再生位置" disabled>
-      </div>
-    </section>
-
-    <section class="controls">
-      <div class="control-row">
+      <div class="mixer-controls">
         <button id="micBtn" class="btn primary" type="button">マイク開始</button>
         <button id="resetBtn" class="btn ghost" type="button">リセット</button>
         <div id="trackSwitch" class="seg hidden" role="group" aria-label="再生する音源">
@@ -213,6 +210,9 @@
           <button data-track="vocals" type="button">ボーカル</button>
         </div>
       </div>
+    </section>
+
+    <section class="controls">
       <div class="control-row">
         <label class="file-btn">ファイルを開く<input id="refFile" type="file" accept="audio/*,video/*,.vtvoice"></label>
         <label class="file-btn">動画（任意）<input id="videoFile" type="file" accept="video/*"></label>
