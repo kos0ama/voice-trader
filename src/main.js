@@ -1,0 +1,1077 @@
+// VoiceTrader のアプリ本体。
+// ・原曲音声を解析して「基準の音程線」を作る
+// ・マイク（またはデモの合成歌声）から音程を推定して重ねる
+// ・ずれ（セント）から判定とスコアを出す
+
+import {
+  hzToMidi,
+  midiToHz,
+  midiToNoteName,
+  centsBetween,
+  centsOffPitch,
+} from './lib/notes.js';
+import { PitchSmoother } from './lib/filters.js';
+import { ScoreTracker, judgeForCents, JUDGE_LABELS } from './lib/score.js';
+import { analyzeBuffer, segmentNotes, frameAt, segmentAt } from './audio/reference.js';
+import { startMic } from './audio/mic.js';
+import { PianoRoll } from './ui/pianoroll.js';
+import { synthesizeDemoMelody, DEMO_TITLE } from './lib/demo.js';
+import { encodeWav } from './lib/wav.js';
+import { isBundle, encodeBundle, decodeBundle, BUNDLE_EXTENSION } from './lib/bundle.js';
+import { fitRange, rangeFromCenterSpan, expandRange } from './lib/range.js';
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  trackTitle: $('trackTitle'),
+  trackSub: $('trackSub'),
+  scoreLabel: $('scoreLabel'),
+  scoreValue: $('scoreValue'),
+  scoreSuffix: $('scoreSuffix'),
+  judgeValue: $('judgeValue'),
+  noteValue: $('noteValue'),
+  rollJudge: $('rollJudge'),
+  rollBadge: $('rollBadge'),
+  roll: $('roll'),
+  timeLabel: $('timeLabel'),
+  videoArea: $('videoArea'),
+  video: $('video'),
+  micBtn: $('micBtn'),
+  playBtn: $('playBtn'),
+  resetBtn: $('resetBtn'),
+  demoBtn: $('demoBtn'),
+  separateBtn: $('separateBtn'),
+  trackSwitch: $('trackSwitch'),
+  vocalFader: $('vocalFader'),
+  vocalFaderOut: $('vocalFaderOut'),
+  instrumentFader: $('instrumentFader'),
+  instrumentFaderOut: $('instrumentFaderOut'),
+  refFile: $('refFile'),
+  videoFile: $('videoFile'),
+  saveName: $('saveName'),
+  saveBtn: $('saveBtn'),
+  offset: $('offset'),
+  offsetOut: $('offsetOut'),
+  sensitivity: $('sensitivity'),
+  sensitivityOut: $('sensitivityOut'),
+  melodyPriority: $('melodyPriority'),
+  rangeCenter: $('rangeCenter'),
+  rangeCenterOut: $('rangeCenterOut'),
+  rangeSpan: $('rangeSpan'),
+  rangeSpanOut: $('rangeSpanOut'),
+  autoRange: $('autoRange'),
+  rangeLabel: $('rangeLabel'),
+  status: $('status'),
+  modePractice: $('modePractice'),
+  modeFree: $('modeFree'),
+};
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function setStatus(message, kind = '') {
+  el.status.textContent = message;
+  el.status.dataset.kind = kind;
+}
+
+const app = {
+  ctx: null,
+  mic: null,
+  micRunning: false,
+  demo: false,
+  mode: 'practice',
+  ref: null,
+  playing: false,
+  playback: null,
+  playPos: 0,
+  offsetSec: 0,
+  sensitivity: 55,
+  melodyPriority: true,
+  separating: false,
+  separationAvailable: false,
+  playTrack: 'mix',
+  mixer: { vocals: 100, instrumental: 100 },
+  rangeAuto: true,
+  autoLo: 45,
+  autoHi: 69,
+  liveFrames: [],
+  smoother: new PitchSmoother(),
+  tracker: new ScoreTracker(),
+  highestMidi: null,
+  missRun: 0,
+  lastCompare: null,
+  jumpBadgeUntil: 0,
+  micStartCtx: 0,
+  lastFreeT: 0,
+  lastDemoAt: -1,
+  frameDt: 0.0116,
+  videoUrl: null,
+};
+
+const roll = new PianoRoll(el.roll, { onSeek: seek });
+
+// ---------------------------------------------------------------- AudioContext
+
+async function ensureCtx() {
+  if (!app.ctx) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    app.ctx = new Ctor();
+  }
+  if (app.ctx.state === 'suspended') await app.ctx.resume();
+  return app.ctx;
+}
+
+// ---------------------------------------------------------------------- 時間
+
+function refTimeNow() {
+  if (!app.playing || !app.playback || !app.ctx) return app.playPos;
+  const t = app.ctx.currentTime - app.playback.startedAt + app.playback.offset;
+  return clamp(t, 0, app.ref?.duration ?? Infinity);
+}
+
+function freeTimeNow() {
+  if (app.micRunning && app.ctx) return app.ctx.currentTime - app.micStartCtx;
+  return app.lastFreeT;
+}
+
+// ------------------------------------------------------------------ 原曲の解析
+
+async function analyzeReference(buffer) {
+  const { frames, hopSec, duration } = await analyzeBuffer(
+    buffer,
+    { windowSize: 1024, hopMs: 20, melodyPriority: app.melodyPriority },
+    (progress) => setStatus(`原曲の音程を解析しています… ${Math.round(progress * 100)}%`),
+  );
+  const segments = segmentNotes(frames, hopSec);
+  // 表示音域は短い音符も取りこぼさないよう、有声フレーム全体から決める
+  const voiced = frames.filter((f) => f.hz).map((f) => hzToMidi(f.hz));
+  return {
+    frames,
+    hopSec,
+    duration,
+    segments,
+    minMidi: voiced.length ? Math.min(...voiced) : 48,
+    maxMidi: voiced.length ? Math.max(...voiced) : 72,
+  };
+}
+
+async function loadReference({ name, buffer }) {
+  pausePlayback();
+  stopDemo();
+  resetSession();
+  app.ref = null;
+  app.playPos = 0;
+  app.playTrack = 'mix';
+  el.trackSwitch.classList.add('hidden');
+  updateTransport();
+  setStatus('原曲の音程を解析しています…');
+
+  try {
+    const analysis = await analyzeReference(buffer);
+    resetAutoRange(analysis);
+
+    app.ref = {
+      name,
+      buffer,
+      vocalsBuffer: null,
+      instrumentalBuffer: null,
+      frames: analysis.frames,
+      hopSec: analysis.hopSec,
+      segments: analysis.segments,
+      duration: analysis.duration,
+      minMidi: analysis.minMidi,
+      maxMidi: analysis.maxMidi,
+    };
+    el.trackTitle.textContent = name;
+    el.saveName.value = name.replace(/\.[^.]+$/, '');
+    el.trackSub.textContent = `${formatTime(analysis.duration)} ・ ${analysis.segments.length} 音符を検出`;
+    switchMode('practice');
+    updateTransport();
+    setStatus('準備完了。「再生」で原曲を流し、「マイク開始」で歌ってください。');
+  } catch (error) {
+    console.error(error);
+    setStatus(`解析に失敗しました: ${error.message}`, 'error');
+  }
+}
+
+// ---------------------------------------------------------------- ボーカル分離
+
+async function separateVocals() {
+  if (!app.ref || app.separating || !app.separationAvailable) return;
+  app.separating = true;
+  updateTransport();
+
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const sec = Math.round((Date.now() - started) / 1000);
+    setStatus(`ボーカルを分離しています… ${sec} 秒（CPU では数分かかることがあります）`);
+  }, 1000);
+  setStatus('ボーカルを分離しています…（初回はモデルのダウンロードで時間がかかります）');
+
+  try {
+    const wav = encodeWav(app.ref.buffer);
+    const response = await fetch('/api/separate', {
+      method: 'POST',
+      headers: { 'content-type': 'audio/wav' },
+      body: wav,
+    });
+    if (!response.ok) throw new Error((await response.text()) || response.statusText);
+    const info = await response.json();
+
+    const [vocalsBytes, instrumentalBytes] = await Promise.all([
+      fetch(info.vocals).then((r) => {
+        if (!r.ok) throw new Error('ボーカルの取得に失敗しました');
+        return r.arrayBuffer();
+      }),
+      fetch(info.instrumental).then((r) => {
+        if (!r.ok) throw new Error('伴奏の取得に失敗しました');
+        return r.arrayBuffer();
+      }),
+    ]);
+    const [vocals, instrumental] = await Promise.all([
+      app.ctx.decodeAudioData(vocalsBytes),
+      app.ctx.decodeAudioData(instrumentalBytes),
+    ]);
+    await applyStems(vocals, instrumental);
+    setStatus('分離が完了しました。「カラオケ」で伴奏を再生し、マイクで歌ってください。');
+  } catch (error) {
+    console.error(error);
+    setStatus(`ボーカル分離に失敗しました: ${error.message}`, 'error');
+  } finally {
+    clearInterval(timer);
+    app.separating = false;
+    updateTransport();
+  }
+}
+
+async function applyStems(vocals, instrumental) {
+  if (!app.ref) return;
+  pausePlayback();
+  setStatus('分離したボーカルの音程を解析しています…');
+
+  const analysis = await analyzeReference(vocals);
+  app.ref.vocalsBuffer = vocals;
+  app.ref.instrumentalBuffer = instrumental;
+  app.ref.frames = analysis.frames;
+  app.ref.hopSec = analysis.hopSec;
+  app.ref.segments = analysis.segments;
+  app.ref.minMidi = analysis.minMidi;
+  app.ref.maxMidi = analysis.maxMidi;
+  app.ref.duration = Math.max(app.ref.duration, instrumental.duration);
+
+  app.playTrack = 'instrumental';
+  app.playPos = 0;
+  resetSession();
+  el.trackSwitch.classList.remove('hidden');
+  setMixer('vocals', 0);
+  setMixer('instrumental', 100);
+  updateTrackSwitch();
+  el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${analysis.segments.length} 音符（ボーカル）・カラオケ再生できます`;
+  updateTransport();
+}
+
+// ---------------------------------------------------------------- 保存と呼び出し
+
+/** 現在の原曲と分離音源から保存用バンドルを組み立てる。 */
+function buildBundle() {
+  const name = el.saveName.value.trim() || app.ref.name.replace(/\.[^.]+$/, '') || '原曲';
+  const data = encodeBundle({
+    name,
+    createdAt: new Date().toISOString(),
+    duration: app.ref.duration,
+    mixer: { ...app.mixer },
+    entries: [
+      { key: 'mix', data: encodeWav(app.ref.buffer) },
+      { key: 'vocals', data: encodeWav(app.ref.vocalsBuffer) },
+      { key: 'instrumental', data: encodeWav(app.ref.instrumentalBuffer) },
+    ],
+  });
+  return { name, data };
+}
+
+/** 分離済みの原曲を 1 ファイル（.vtvoice）にまとめて保存する。 */
+function saveBundle() {
+  if (!app.ref?.instrumentalBuffer) return;
+  const { name, data } = buildBundle();
+
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${name.replace(/[\\/:*?"<>|]/g, '_')}.${BUNDLE_EXTENSION}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+
+  setStatus(
+    `「${name}」を保存しました（${(data.byteLength / 1048576).toFixed(1)} MB）。次回は「ファイルを開く」で読み込めます。`,
+  );
+}
+
+/** 保存ファイルを開いて、原曲と分離音源をセットする。 */
+async function loadBundle(file, array) {
+  const bundle = decodeBundle(array);
+  const name = bundle.name || file.name.replace(/\.[^.]+$/, '');
+  if (!bundle.entries.mix) throw new Error('ミックス音源が入っていません');
+
+  const mix = await app.ctx.decodeAudioData(bundle.entries.mix);
+  await loadReference({ name, buffer: mix });
+  if (!app.ref) return;
+
+  if (!bundle.entries.vocals || !bundle.entries.instrumental) {
+    setStatus(`「${name}」を読み込みました。`);
+    return;
+  }
+
+  const [vocals, instrumental] = await Promise.all([
+    app.ctx.decodeAudioData(bundle.entries.vocals),
+    app.ctx.decodeAudioData(bundle.entries.instrumental),
+  ]);
+  await applyStems(vocals, instrumental);
+
+  // 保存時のミキサー位置を復元する
+  if (bundle.mixer) {
+    setMixer('vocals', bundle.mixer.vocals ?? 0);
+    setMixer('instrumental', bundle.mixer.instrumental ?? 100);
+    syncPresetFromMixer();
+  }
+  setStatus(`「${name}」を読み込みました。カラオケ再生できます。`);
+}
+
+// ---------------------------------------------------------------------- ミキサー
+
+/** フェーダー値（0〜100）→ リニアゲイン。聴感に合わせて二乗する。 */
+function mixerGain(value) {
+  return Math.pow(clamp(value, 0, 100) / 100, 2);
+}
+
+/** フェーダー値を右側のメーター（0〜100%）に反映する。 */
+function refreshMeter(input) {
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const ratio = max > min ? clamp((Number(input.value) - min) / (max - min), 0, 1) : 0;
+  input.closest('.channel-strip')?.style.setProperty('--level', `${(ratio * 100).toFixed(1)}%`);
+}
+
+// 音量チャンネル（ボーカル・伴奏）のメーターは実際の音声レベルで動かす
+const meterData = new Uint8Array(1024);
+const meterLevel = { vocals: 0, instrumental: 0 };
+
+function updateLiveMeters() {
+  const analysers = app.playback?.analysers;
+  for (const track of ['vocals', 'instrumental']) {
+    const input = track === 'vocals' ? el.vocalFader : el.instrumentFader;
+    let target = 0;
+    const analyser = analysers?.[track];
+    if (analyser) {
+      analyser.getByteTimeDomainData(meterData);
+      let sum = 0;
+      for (const sample of meterData) {
+        const v = (sample - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / meterData.length);
+      // -48〜0 dB を 0〜100% に割り当てる
+      const db = 20 * Math.log10(rms || 1e-6);
+      target = clamp((db + 48) / 48, 0, 1) * 100;
+    }
+    // ピークを保持しつつ滑らかに落下させる
+    meterLevel[track] = Math.max(target, meterLevel[track] * 0.9);
+    input.closest('.channel-strip')?.style.setProperty('--level', `${meterLevel[track].toFixed(1)}%`);
+  }
+}
+
+function setMixer(track, value) {
+  const level = Math.round(clamp(Number(value) || 0, 0, 100));
+  app.mixer[track] = level;
+  const input = track === 'vocals' ? el.vocalFader : el.instrumentFader;
+  const output = track === 'vocals' ? el.vocalFaderOut : el.instrumentFaderOut;
+  if (input.value !== String(level)) input.value = String(level);
+  output.textContent = String(level);
+
+  const gain = app.playback?.gains?.[track];
+  if (gain && app.ctx) {
+    gain.gain.setTargetAtTime(mixerGain(level), app.ctx.currentTime, 0.02);
+  }
+}
+
+/** 原曲／カラオケ／ボーカルのプリセットをフェーダーに反映する。 */
+function setMixerPreset(preset) {
+  if (preset === 'instrumental') {
+    setMixer('vocals', 0);
+    setMixer('instrumental', 100);
+  } else if (preset === 'vocals') {
+    setMixer('vocals', 100);
+    setMixer('instrumental', 0);
+  } else {
+    setMixer('vocals', 100);
+    setMixer('instrumental', 100);
+  }
+  app.playTrack = preset;
+  updateTrackSwitch();
+}
+
+/** フェーダーの値がプリセットと一致するか見て、切替ボタンの選択状態を合わせる。 */
+function syncPresetFromMixer() {
+  const { vocals, instrumental } = app.mixer;
+  app.playTrack =
+    vocals === 0 && instrumental === 100 ? 'instrumental'
+      : vocals === 100 && instrumental === 0 ? 'vocals'
+        : vocals === 100 && instrumental === 100 ? 'mix'
+          : 'custom';
+  updateTrackSwitch();
+}
+
+function updateTrackSwitch() {
+  for (const button of el.trackSwitch.querySelectorAll('button[data-track]')) {
+    button.classList.toggle('active', button.dataset.track === app.playTrack);
+  }
+}
+
+// -------------------------------------------------------------------- セッション
+
+function resetSession() {
+  app.liveFrames = [];
+  app.tracker.reset();
+  app.highestMidi = null;
+  app.missRun = 0;
+  app.lastCompare = null;
+  app.jumpBadgeUntil = 0;
+  app.smoother.reset();
+  resetAutoRange();
+}
+
+function switchMode(mode) {
+  if (app.mode === mode) return;
+  app.mode = mode;
+  if (mode === 'free') pausePlayback();
+  resetSession();
+  app.lastFreeT = 0;
+  if (app.ctx) app.micStartCtx = app.ctx.currentTime;
+  el.modePractice.classList.toggle('active', mode === 'practice');
+  el.modeFree.classList.toggle('active', mode === 'free');
+  if (mode === 'free') {
+    el.trackSub.textContent = 'マイクの音程をリアルタイムに表示します。';
+  } else if (app.ref) {
+    el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${app.ref.segments.length} 音符を検出`;
+  } else {
+    el.trackSub.textContent = '音声ファイルを読み込むと、原曲の音程を解析して基準線を表示します。';
+  }
+  updateTransport();
+}
+
+// ---------------------------------------------------------------------- 再生
+
+async function startPlayback() {
+  if (!app.ref || app.playing || app.mode === 'free') return;
+  await ensureCtx();
+  if (app.playPos >= app.ref.duration - 0.05) app.playPos = 0;
+
+  const startAt = app.ctx.currentTime + 0.03;
+  const offset = app.playPos;
+  const sources = [];
+  const gains = {};
+  const analysers = {};
+  let leader = null;
+
+  if (app.ref.vocalsBuffer && app.ref.instrumentalBuffer) {
+    // 分離済み: ボーカルと伴奏を同時に再生し、ミキサーのゲインで音量を決める
+    for (const track of ['vocals', 'instrumental']) {
+      const gain = app.ctx.createGain();
+      gain.gain.value = mixerGain(app.mixer[track]);
+
+      // ゲイン後の実音量をメーター用に測る
+      const analyser = app.ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.4;
+      gain.connect(analyser);
+      analyser.connect(app.ctx.destination);
+
+      const source = app.ctx.createBufferSource();
+      source.buffer = track === 'vocals' ? app.ref.vocalsBuffer : app.ref.instrumentalBuffer;
+      source.connect(gain);
+      source.start(startAt, offset);
+
+      sources.push(source);
+      gains[track] = gain;
+      analysers[track] = analyser;
+      leader = source;
+    }
+  } else {
+    const source = app.ctx.createBufferSource();
+    source.buffer = app.ref.buffer;
+    source.connect(app.ctx.destination);
+    source.start(startAt, offset);
+    sources.push(source);
+    leader = source;
+  }
+
+  leader.onended = () => {
+    if (app.playback?.leader !== leader) return;
+    app.playing = false;
+    app.playback = null;
+    app.playPos = app.ref.duration;
+    updateTransport();
+  };
+  app.playback = { sources, gains, analysers, leader, startedAt: startAt, offset };
+  app.playing = true;
+  app.lastDemoAt = -1;
+  updateTransport();
+}
+
+function pausePlayback() {
+  if (!app.playing) return;
+  app.playPos = refTimeNow();
+  if (app.playback) {
+    for (const source of app.playback.sources) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        /* すでに停止済み */
+      }
+    }
+  }
+  app.playback = null;
+  app.playing = false;
+  updateTransport();
+}
+
+function togglePlayback() {
+  if (app.playing) pausePlayback();
+  else startPlayback();
+}
+
+function onTrackSwitch(event) {
+  const button = event.target.closest('button[data-track]');
+  if (!button || !app.ref) return;
+  setMixerPreset(button.dataset.track);
+  const label = { mix: '原曲', instrumental: 'カラオケ（伴奏）', vocals: 'ボーカル' }[button.dataset.track];
+  setStatus(`ミキサーを「${label}」に設定しました。`);
+}
+
+async function seek(t) {
+  if (!app.ref) return;
+  const target = clamp(t, 0, app.ref.duration);
+  app.liveFrames = [];
+  app.lastCompare = null;
+  app.missRun = 0;
+  if (app.playing) {
+    pausePlayback();
+    app.playPos = target;
+    await startPlayback();
+  } else {
+    app.playPos = target;
+    if (el.video.src && Number.isFinite(el.video.duration)) {
+      el.video.currentTime = clamp(target, 0, el.video.duration);
+    }
+  }
+}
+
+function updateTransport() {
+  el.playBtn.disabled = !app.ref || app.mode === 'free';
+  el.playBtn.textContent = app.playing ? '一時停止' : '再生';
+  el.micBtn.textContent = app.micRunning ? 'マイク停止' : 'マイク開始';
+  el.playBtn.classList.toggle('playing', app.playing);
+  const hasStems = !!app.ref?.instrumentalBuffer;
+  el.vocalFader.disabled = !hasStems;
+  el.instrumentFader.disabled = !hasStems;
+  el.separateBtn.disabled = !app.ref || !app.separationAvailable || app.separating;
+  el.separateBtn.textContent = app.separating
+    ? '分離中…'
+    : app.ref?.instrumentalBuffer
+      ? '分離済み'
+      : 'ボーカル分離';
+  el.saveBtn.disabled = !app.ref?.instrumentalBuffer;
+}
+
+// ------------------------------------------------------------------------ マイク
+
+function rmsThreshold() {
+  return 0.01 * Math.pow(0.1, app.sensitivity / 100);
+}
+
+async function toggleMic() {
+  if (app.micRunning) {
+    stopMic();
+    return;
+  }
+  try {
+    await ensureCtx();
+    app.mic = await startMic(app.ctx, {
+      onFrame: onMicFrame,
+      onError: (error) => setStatus(`音声処理エラー: ${error.message}`, 'error'),
+      getRmsThreshold: rmsThreshold,
+    });
+    app.micRunning = true;
+    app.micStartCtx = app.ctx.currentTime;
+    app.frameDt = 512 / app.ctx.sampleRate;
+    app.smoother.reset();
+    updateTransport();
+    setStatus('マイク入力中。ヘッドホンで原曲を聞きながら歌うと精度が上がります。');
+  } catch (error) {
+    console.error(error);
+    setStatus(`マイクを使用できません: ${error.message || error.name}`, 'error');
+  }
+}
+
+function stopMic() {
+  app.mic?.stop();
+  app.mic = null;
+  app.micRunning = false;
+  app.lastFreeT = freeTimeNow();
+  updateTransport();
+}
+
+function onMicFrame(raw) {
+  const processed = app.smoother.push(raw);
+  if (!processed) return;
+
+  let t;
+  if (app.mode === 'practice') {
+    if (!app.playing || !app.playback) return;
+    t = processed.t - app.playback.startedAt + app.playback.offset - app.offsetSec;
+  } else {
+    t = processed.t - app.micStartCtx;
+    app.lastFreeT = Math.max(app.lastFreeT, t);
+  }
+
+  ingestFrame({
+    t,
+    hz: processed.hz,
+    clarity: processed.clarity,
+    rms: processed.rms,
+    dt: app.frameDt,
+  });
+}
+
+// ------------------------------------------------------------------- フレーム処理
+
+function ingestFrame(frame) {
+  if (!Number.isFinite(frame.t)) return;
+  const dt = frame.dt ?? 0.02;
+
+  if (frame.hz && frame.clarity >= 0.7) {
+    const midi = hzToMidi(frame.hz);
+    if (app.highestMidi == null || midi > app.highestMidi) app.highestMidi = midi;
+    // 表示音域を歌った音に合わせて広げる（C5 以上も切れない）
+    if (app.rangeAuto && (midi < app.autoLo || midi > app.autoHi)) {
+      const expanded = expandRange({ lo: app.autoLo, hi: app.autoHi }, midi);
+      app.autoLo = expanded.lo;
+      app.autoHi = expanded.hi;
+      applyRange();
+    }
+  }
+
+  if (app.mode === 'practice' && app.ref) {
+    if (!app.playing) return;
+    frame.t = clamp(frame.t, 0, app.ref.duration);
+    const refFrame = frameAt(app.ref, frame.t);
+    if (refFrame?.hz) {
+      if (frame.hz) {
+        frame.cents = centsBetween(frame.hz, refFrame.hz);
+        app.tracker.add(frame.cents, dt);
+        app.missRun = 0;
+        app.lastCompare = { t: frame.t, cents: frame.cents };
+      } else {
+        app.missRun += dt;
+        // 一瞬の息継ぎは減点しない。0.15 秒以上歌えていない場合だけ減点。
+        if (app.missRun > 0.15) app.tracker.addMiss(dt);
+        app.lastCompare = { t: frame.t, cents: null };
+      }
+    }
+  }
+
+  app.liveFrames.push({
+    t: frame.t,
+    hz: frame.hz,
+    clarity: frame.clarity,
+    cents: frame.cents ?? null,
+  });
+  if (app.liveFrames.length > 6000) {
+    app.liveFrames.splice(0, app.liveFrames.length - 6000);
+  }
+}
+
+// -------------------------------------------------------------------------- デモ
+
+function stopDemo() {
+  app.demo = false;
+  el.demoBtn.textContent = 'デモを再生';
+  el.demoBtn.classList.remove('active');
+}
+
+async function toggleDemo() {
+  await ensureCtx();
+  if (app.demo) {
+    stopDemo();
+    pausePlayback();
+    return;
+  }
+  if (app.micRunning) stopMic();
+
+  const { data } = synthesizeDemoMelody(app.ctx.sampleRate);
+  const buffer = app.ctx.createBuffer(1, data.length, app.ctx.sampleRate);
+  buffer.copyToChannel(data, 0);
+
+  await loadReference({ name: DEMO_TITLE, buffer });
+  if (!app.ref) return;
+  app.demo = true;
+  el.demoBtn.textContent = 'デモ停止';
+  el.demoBtn.classList.add('active');
+  app.playPos = 0;
+  resetSession();
+  await startPlayback();
+}
+
+function demoTick() {
+  if (!app.demo || !app.playing || !app.ref) return;
+  const t = refTimeNow();
+  if (t - app.lastDemoAt < 0.03) return;
+  app.lastDemoAt = t;
+
+  const refFrame = frameAt(app.ref, t);
+  if (!refFrame?.hz) return;
+
+  // ビブラート + ゆっくりした揺れ + ときどき外す、を合成
+  const vibrato = 25 * Math.sin(2 * Math.PI * 5.4 * t) * Math.min(1, (t % 4) / 0.8);
+  const drift = 6 * Math.sin(2 * Math.PI * 0.35 * t);
+  const miss = Math.floor(t / 2.7) % 7 === 6 ? 90 : 0;
+  const cents = vibrato + drift + miss;
+
+  ingestFrame({
+    t,
+    hz: refFrame.hz * Math.pow(2, cents / 1200),
+    clarity: 0.92,
+    rms: 0.06,
+    dt: 0.03,
+  });
+}
+
+// ---------------------------------------------------------------------- 表示更新
+
+function lastVoicedFrame() {
+  for (let i = app.liveFrames.length - 1; i >= 0; i--) {
+    if (app.liveFrames[i].hz) return app.liveFrames[i];
+  }
+  return null;
+}
+
+function medianNote() {
+  const now = freeTimeNow();
+  const midis = [];
+  for (let i = app.liveFrames.length - 1; i >= 0; i--) {
+    const f = app.liveFrames[i];
+    if (f.t < now - 10) break;
+    if (f.hz) midis.push(hzToMidi(f.hz));
+  }
+  if (midis.length < 2) return null;
+  midis.sort((a, b) => a - b);
+  const midi = midis[midis.length >> 1];
+  return { midi, hz: midiToHz(midi) };
+}
+
+// ------------------------------------------------------------------ 表示音域
+
+/** 原曲（または現在の状態）に合わせて自動音域をリセットする。 */
+function resetAutoRange(analysis = null) {
+  if (analysis) {
+    app.autoLo = analysis.minMidi;
+    app.autoHi = analysis.maxMidi;
+  } else if (app.ref) {
+    app.autoLo = app.ref.minMidi;
+    app.autoHi = app.ref.maxMidi;
+  } else {
+    app.autoLo = 45;
+    app.autoHi = 69;
+  }
+  applyRange();
+}
+
+/** 自動／手動の設定をピアノロールとスライダーに反映する。 */
+function applyRange() {
+  const range = app.rangeAuto
+    ? fitRange(app.autoLo, app.autoHi, { margin: 1 })
+    : rangeFromCenterSpan(Number(el.rangeCenter.value), Number(el.rangeSpan.value));
+  roll.setRange(range.lo, range.hi);
+
+  const center = (roll.minMidi + roll.maxMidi) / 2;
+  const span = (roll.maxMidi - roll.minMidi) / 12;
+  el.rangeCenterOut.textContent = midiToNoteName(center);
+  el.rangeSpanOut.textContent = `${span.toFixed(1)} oct`;
+  el.rangeLabel.textContent = `${midiToNoteName(roll.minMidi)}–${midiToNoteName(roll.maxMidi)}`;
+  if (app.rangeAuto) {
+    el.rangeCenter.value = String(Math.round(center));
+    el.rangeSpan.value = String(Math.round(span * 2) / 2);
+  }
+  el.rangeCenter.disabled = app.rangeAuto;
+  el.rangeSpan.disabled = app.rangeAuto;
+  refreshMeter(el.rangeCenter);
+  refreshMeter(el.rangeSpan);
+}
+
+function updateHud(now) {
+  const practice = app.mode === 'practice';
+
+  if (practice) {
+    const score = app.tracker.score;
+    el.scoreLabel.textContent = '音程一致度';
+    el.scoreValue.textContent = score == null ? '--' : score.toFixed(1);
+    el.scoreSuffix.textContent = '/100';
+  } else {
+    const med = medianNote();
+    el.scoreLabel.textContent = '中央値';
+    el.scoreValue.textContent = med ? midiToNoteName(med.midi) : '--';
+    el.scoreSuffix.textContent = med ? `${med.hz.toFixed(1)} Hz` : '';
+  }
+
+  const latest = lastVoicedFrame();
+  const fresh = latest && now - latest.t < 0.5;
+
+  if (fresh) {
+    const midi = hzToMidi(latest.hz);
+    const highest = app.highestMidi != null ? ` (最高 ${midiToNoteName(app.highestMidi)})` : '';
+    el.noteValue.textContent = midiToNoteName(midi) + (practice ? highest : '');
+  } else {
+    el.noteValue.textContent = '--';
+  }
+
+  let judge = 'none';
+  if (practice) {
+    if (app.playing && app.lastCompare && now - app.lastCompare.t < 0.4 && app.lastCompare.cents != null) {
+      judge = judgeForCents(app.lastCompare.cents);
+    }
+  } else if (fresh) {
+    judge = judgeForCents(centsOffPitch(latest.hz));
+  }
+
+  el.judgeValue.textContent = JUDGE_LABELS[judge];
+  el.judgeValue.dataset.judge = judge;
+  el.rollJudge.textContent = judge === 'none' ? '待機中' : `${JUDGE_LABELS[judge]}!`;
+  el.rollJudge.dataset.judge = judge;
+
+  // バッジ（ビブラート安定 / 音程ジャンプ的中）
+  let badge = null;
+  if (practice && app.playing) {
+    const recent = [];
+    for (let i = app.liveFrames.length - 1; i >= 0; i--) {
+      const f = app.liveFrames[i];
+      if (f.t < now - 0.55) break;
+      if (f.cents != null) recent.push(f.cents);
+    }
+    if (recent.length >= 8) {
+      const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
+      const variance = recent.reduce((a, b) => a + (b - mean) ** 2, 0) / recent.length;
+      const sd = Math.sqrt(variance);
+      if (sd >= 10 && sd <= 70 && Math.abs(mean) <= 55) badge = 'ビブラート安定';
+    }
+    const seg = app.ref ? segmentAt(app.ref.segments, now) : null;
+    if (seg && now - seg.start < 0.25 && app.lastCompare?.cents != null && Math.abs(app.lastCompare.cents) <= 50) {
+      app.jumpBadgeUntil = seg.start + 1.2;
+    }
+    if (!badge && app.jumpBadgeUntil > now) badge = '音程ジャンプ的中';
+  }
+  el.rollBadge.textContent = badge ?? '';
+  el.rollBadge.classList.toggle('hidden', !badge);
+
+  // 時間表示
+  if (practice) {
+    el.timeLabel.textContent = `${formatTime(now)} / ${formatTime(app.ref?.duration ?? 0)}`;
+  } else {
+    el.timeLabel.textContent = formatTime(now);
+  }
+}
+
+// -------------------------------------------------------------------- 描画ループ
+
+function buildView(now) {
+  const practice = app.mode === 'practice';
+  const windowSec = practice ? 7 : 6;
+  const playheadRatio = practice ? 0.38 : 0.92;
+  return {
+    mode: app.mode,
+    now,
+    windowSec,
+    playheadRatio,
+    t0: now - windowSec * playheadRatio,
+    showReference: practice && !!app.ref,
+    refFrames: practice ? app.ref?.frames ?? null : null,
+    hopSec: app.ref?.hopSec ?? 0.01,
+    liveFrames: app.liveFrames,
+  };
+}
+
+function syncVideo() {
+  const v = el.video;
+  if (!v.src || !app.ref || v.readyState < 1) return;
+  const t = refTimeNow();
+  if (app.playing) {
+    const duration = Number.isFinite(v.duration) ? v.duration : t;
+    if (v.paused) {
+      v.currentTime = clamp(t, 0, duration);
+      v.play().catch(() => {});
+    } else if (Math.abs(v.currentTime - t) > 0.25) {
+      v.currentTime = clamp(t, 0, duration);
+    }
+  } else if (!v.paused) {
+    v.pause();
+  }
+}
+
+function loop() {
+  const now = app.mode === 'practice' ? refTimeNow() : freeTimeNow();
+  demoTick();
+  syncVideo();
+  updateLiveMeters();
+  roll.render(buildView(now));
+  updateHud(now);
+  requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------------------ 動画
+
+function loadVideoFile(file) {
+  if (app.videoUrl) URL.revokeObjectURL(app.videoUrl);
+  app.videoUrl = URL.createObjectURL(file);
+  el.video.src = app.videoUrl;
+  el.videoArea.classList.remove('hidden');
+  el.video.load();
+  setStatus('動画を読み込みました。原曲の再生に合わせて映像も同期します。');
+}
+
+// ------------------------------------------------------------------------ イベント
+
+el.refFile.addEventListener('change', async () => {
+  const file = el.refFile.files?.[0];
+  if (file) await loadReferenceFile(file);
+});
+
+async function loadReferenceFile(file) {
+  // 動画ファイルなら、まず映像として表示できるようにしておく
+  if (file.type.startsWith('video/')) loadVideoFile(file);
+  try {
+    await ensureCtx();
+    const array = await file.arrayBuffer();
+    // 保存ファイル（.vtvoice）なら、原曲と分離音源をまとめて読み込む
+    if (isBundle(array)) {
+      await loadBundle(file, array);
+      return;
+    }
+    const buffer = await app.ctx.decodeAudioData(array);
+    await loadReference({ name: file.name, buffer });
+  } catch (error) {
+    console.error(error);
+    setStatus(
+      'このファイルの音声を読み込めませんでした。ブラウザが対応していない形式かもしれません（mp3 / wav / m4a などに変換してお試しください）。',
+      'error',
+    );
+  }
+}
+
+// ファイルを画面にドロップしても読み込める
+document.addEventListener('dragover', (event) => event.preventDefault());
+document.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer?.files?.[0];
+  if (file) await loadReferenceFile(file);
+});
+
+el.videoFile.addEventListener('change', () => {
+  const file = el.videoFile.files?.[0];
+  if (file) loadVideoFile(file);
+});
+
+el.micBtn.addEventListener('click', toggleMic);
+el.playBtn.addEventListener('click', togglePlayback);
+el.demoBtn.addEventListener('click', toggleDemo);
+el.separateBtn.addEventListener('click', separateVocals);
+el.saveBtn.addEventListener('click', saveBundle);
+el.saveName.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') saveBundle();
+});
+el.trackSwitch.addEventListener('click', onTrackSwitch);
+el.vocalFader.addEventListener('input', () => {
+  setMixer('vocals', el.vocalFader.value);
+  syncPresetFromMixer();
+});
+el.instrumentFader.addEventListener('input', () => {
+  setMixer('instrumental', el.instrumentFader.value);
+  syncPresetFromMixer();
+});
+
+el.resetBtn.addEventListener('click', () => {
+  pausePlayback();
+  resetSession();
+  app.playPos = 0;
+  app.lastFreeT = 0;
+  if (el.video.src) el.video.currentTime = 0;
+  stopDemo();
+  setStatus('リセットしました。');
+});
+
+el.modePractice.addEventListener('click', () => switchMode('practice'));
+el.modeFree.addEventListener('click', () => switchMode('free'));
+
+el.offset.addEventListener('input', () => {
+  app.offsetSec = Number(el.offset.value) / 1000;
+  const ms = Number(el.offset.value);
+  el.offsetOut.textContent = `${ms > 0 ? '+' : ''}${ms} ms`;
+});
+
+el.sensitivity.addEventListener('input', () => {
+  app.sensitivity = Number(el.sensitivity.value);
+  el.sensitivityOut.textContent = String(app.sensitivity);
+});
+
+el.melodyPriority.addEventListener('change', async () => {
+  app.melodyPriority = el.melodyPriority.checked;
+  // 読み込み済みの原曲があれば、同じ音源を新しい設定で解析し直す
+  if (app.ref) await loadReference({ name: app.ref.name, buffer: app.ref.buffer });
+});
+
+el.rangeCenter.addEventListener('input', applyRange);
+el.rangeSpan.addEventListener('input', applyRange);
+el.autoRange.addEventListener('change', () => {
+  app.rangeAuto = el.autoRange.checked;
+  applyRange();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+  if (event.code === 'Space') {
+    event.preventDefault();
+    togglePlayback();
+  }
+});
+
+// -------------------------------------------------------------------------- 起動
+
+// 開発・動作確認用のフック（コンソールから状態を確認できる）
+window.__voiceTrader = { app, roll, ingestFrame, buildBundle };
+
+// サーバー側の音源分離が使えるか確認する
+fetch('/api/separation')
+  .then((response) => response.json())
+  .then((info) => {
+    app.separationAvailable = !!info.available;
+    updateTransport();
+  })
+  .catch(() => {});
+
+updateTransport();
+applyRange();
+
+// すべてのフェーダーでメーターを値に追従させる
+// （音量チャンネルは実音量の VU メーターが担当するので除く）
+document.querySelectorAll('.fader').forEach((input) => {
+  if (input === el.vocalFader || input === el.instrumentFader) return;
+  input.addEventListener('input', () => refreshMeter(input));
+  refreshMeter(input);
+});
+
+requestAnimationFrame(loop);

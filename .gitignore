@@ -1,0 +1,6 @@
+# 生成物・秘密情報
+certs/
+.venv-demucs/
+node_modules/
+tmp/
+*.log

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#050d14">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>VoiceTrader - 音程トレース</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22">
+          <path d="M3 14c2 0 2-6 4-6s2 9 4 9 2-12 4-12 2 8 4 8 2-3 2-3"
+                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-name">Voice<span>Trader</span></span>
+    </div>
+    <div class="top-actions">
+      <button id="demoBtn" class="btn ghost small" type="button">デモを再生</button>
+    </div>
+  </header>
+
+  <main class="app">
+    <section class="track-row">
+      <div class="track-copy">
+        <h1 id="trackTitle" class="track-title">原曲を読み込んでください</h1>
+        <p id="trackSub" class="track-sub">音声ファイルを読み込むと、原曲の音程を解析して基準線を表示します。</p>
+      </div>
+      <div class="mode-tabs" role="tablist" aria-label="モード">
+        <button id="modePractice" class="tab active" data-mode="practice" type="button" role="tab" aria-selected="true">練習</button>
+        <button id="modeFree" class="tab" data-mode="free" type="button" role="tab" aria-selected="false">リアルタイム</button>
+      </div>
+    </section>
+
+    <section class="cards">
+      <div class="card score-card">
+        <div class="card-label" id="scoreLabel">音程一致度</div>
+        <div class="score-line">
+          <span id="scoreValue" class="score-value">--</span>
+          <span id="scoreSuffix" class="score-suffix">/100</span>
+        </div>
+      </div>
+      <div class="card judge-card">
+        <div class="judge-row">
+          <span class="card-label">現在の判定</span>
+          <span id="judgeValue" class="judge" data-judge="none">--</span>
+        </div>
+        <div class="judge-row">
+          <span class="card-label">現在の音</span>
+          <span id="noteValue" class="note-value">--</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel roll-panel">
+      <div class="roll-head">
+        <div class="roll-state">
+          <span id="rollJudge" class="roll-judge" data-judge="none">待機中</span>
+          <span id="rollBadge" class="badge hidden"></span>
+        </div>
+        <span id="rangeLabel" class="range-label">A2–A4</span>
+        <span id="timeLabel" class="time-label">0:00 / 0:00</span>
+      </div>
+      <canvas id="roll" class="roll"></canvas>
+      <div class="roll-foot">
+        <span class="legend"><i class="sw ref"></i>原曲基準</span>
+        <span class="legend"><i class="sw live"></i>ライブ音程</span>
+        <span class="legend-hint">グラフをクリックで再生位置を移動</span>
+      </div>
+    </section>
+
+    <section id="videoArea" class="panel video-area hidden">
+      <video id="video" class="singer-video" muted playsinline></video>
+    </section>
+
+    <section id="mixerPanel" class="panel mixer-panel" aria-label="ミキサー">
+      <div class="mixer-strips">
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="vocalFader" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="ボーカルの音量" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">0</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="instrumentFader" class="fader" type="range" min="0" max="100" value="100" orient="vertical" aria-label="伴奏の音量" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>伴奏</span><output id="instrumentFaderOut" for="instrumentFader">100</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader1" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備1" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備1</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader2" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備2" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備2</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader3" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備3" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備3</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader4" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備4" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備4</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader5" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備5" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備5</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader6" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備6" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備6</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader7" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備7" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備7</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="spareFader8" class="fader" type="range" min="0" max="100" value="0" orient="vertical" aria-label="予備8" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>予備8</span></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="offset" class="fader" type="range" min="-500" max="500" step="10" value="0" orient="vertical" aria-label="音ズレ補正">
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>音ズレ補正</span><output id="offsetOut" for="offset">0 ms</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="sensitivity" class="fader" type="range" min="0" max="100" step="1" value="55" orient="vertical" aria-label="マイク感度">
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>マイク感度</span><output id="sensitivityOut" for="sensitivity">55</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="rangeCenter" class="fader" type="range" min="36" max="84" step="1" value="57" orient="vertical" aria-label="表示音域の中心" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>音域の中心</span><output id="rangeCenterOut" for="rangeCenter">A3</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
+            <input id="rangeSpan" class="fader" type="range" min="1" max="4" step="0.5" value="2.5" orient="vertical" aria-label="表示する幅" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>音域の幅</span><output id="rangeSpanOut" for="rangeSpan">2.5 oct</output></div>
+        </div>
+      </div>
+      <div class="mixer-auto">
+        <label class="check"><input id="autoRange" type="checkbox" checked> 音域を自動調整</label>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="control-row">
+        <button id="micBtn" class="btn primary" type="button">マイク開始</button>
+        <button id="playBtn" class="btn primary" type="button" disabled>再生</button>
+        <button id="resetBtn" class="btn ghost" type="button">リセット</button>
+        <div id="trackSwitch" class="seg hidden" role="group" aria-label="再生する音源">
+          <button data-track="mix" class="active" type="button">原曲</button>
+          <button data-track="instrumental" type="button">カラオケ</button>
+          <button data-track="vocals" type="button">ボーカル</button>
+        </div>
+      </div>
+      <div class="control-row">
+        <label class="file-btn">ファイルを開く<input id="refFile" type="file" accept="audio/*,video/*,.vtvoice"></label>
+        <label class="file-btn">動画（任意）<input id="videoFile" type="file" accept="video/*"></label>
+        <button id="separateBtn" class="btn ghost" type="button" disabled>ボーカル分離</button>
+        <label class="check"><input id="melodyPriority" type="checkbox" checked> 伴奏を避ける（メロディ優先）</label>
+      </div>
+      <div class="control-row">
+        <input id="saveName" class="text-input" type="text" placeholder="保存名（曲名など）" aria-label="保存名">
+        <button id="saveBtn" class="btn ghost" type="button" disabled>名前を付けて保存</button>
+        <span class="save-hint">分離済みの原曲を 1 ファイルにまとめます。次回は「ファイルを開く」で読み込めます。</span>
+      </div>
+    </section>
+
+    <p id="status" class="status">
+      マイクはブラウザの権限が必要です。ヘッドホンで原曲を聞きながら歌うと精度が上がります。
+    </p>
+
+    <details class="tips">
+      <summary>使い方のヒント</summary>
+      <ul>
+        <li>原曲音声は、歌だけ・アカペラ・カラオケなど、旋律がはっきりした音源ほど解析しやすいです。</li>
+        <li>「音ズレ補正」は、自分の声が原曲より遅れて記録されるときに右（プラス）へ動かします。</li>
+        <li>マイクはヘッドホンと組み合わせてください。スピーカーだと原曲の音を拾ってしまいます。</li>
+        <li>音程一致度は、原曲の音程と歌った音程の差（セント）を時間で重み付けした平均です。</li>
+        <li>高い音が画面の上で切れて見えるときは、「表示音域の中心／幅」で調整できます（自動調整がオンなら歌った音に合わせて広がります）。</li>
+        <li>「ボーカル分離」を使うと、カラオケ（伴奏）・ボーカル・原曲を切り替えて再生できます。カラオケで歌うと、ボーカルの音程線をお手本に採点できます。</li>
+        <li>スペースキーで再生／一時停止できます。</li>
+      </ul>
+    </details>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

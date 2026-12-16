@@ -1,0 +1,12 @@
+{
+  "name": "voice-trader",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "VoiceTrader - 音程をトレースして原曲と比較できるボイストレーニングアプリ",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}
