@@ -712,9 +712,12 @@ async function cloudDelete(project) {
 
 // ---------------------------------------------------------------------- ミキサー
 
-/** フェーダー値（0〜100）→ リニアゲイン。聴感に合わせて二乗する。 */
+/** フェーダー値（0〜150、100 がユニティ）→ リニアゲイン。
+ *  100 以下は二乗カーブ（0 = 無音）、100 以上は +10 dB までの直線。 */
 function mixerGain(value) {
-  return Math.pow(clamp(value, 0, 100) / 100, 2);
+  const v = clamp(value, 0, 150);
+  if (v <= 100) return Math.pow(v / 100, 2);
+  return Math.pow(10, ((v - 100) / 50) * (10 / 20));
 }
 
 /** フェーダー値を右側のメーター（0〜100%）に反映する。 */
@@ -754,7 +757,7 @@ function updateLiveMeters() {
 }
 
 function setMixer(track, value) {
-  const level = Math.round(clamp(Number(value) || 0, 0, 100));
+  const level = Math.round(clamp(Number(value) || 0, 0, 150));
   app.mixer[track] = level;
   const { input, output } = mixerControls(track);
   if (input.value !== String(level)) input.value = String(level);
