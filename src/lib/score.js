@@ -10,7 +10,8 @@ export const GOOD_CENTS = 60;
 export const JUDGE_LABELS = {
   perfect: 'PERFECT',
   good: 'GOOD',
-  bad: 'BAD',
+  bad: 'MISS',
+  breath: 'Breath',
   none: '--',
 };
 

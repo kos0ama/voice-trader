@@ -206,6 +206,7 @@ body {
 .judge[data-judge="perfect"] { color: var(--perfect); text-shadow: 0 0 18px rgba(70, 240, 180, 0.35); }
 .judge[data-judge="good"] { color: var(--good); }
 .judge[data-judge="bad"] { color: var(--bad); }
+.judge[data-judge="breath"] { color: #7cc7ff; }
 
 .note-value {
   font-size: 15px;
@@ -244,6 +245,7 @@ body {
 .roll-judge[data-judge="perfect"] { color: var(--perfect); text-shadow: 0 0 16px rgba(70, 240, 180, 0.4); }
 .roll-judge[data-judge="good"] { color: var(--good); }
 .roll-judge[data-judge="bad"] { color: var(--bad); }
+.roll-judge[data-judge="breath"] { color: #7cc7ff; }
 
 .badge {
   font-size: 11px;

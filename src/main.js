@@ -30,6 +30,7 @@ const el = {
   judgeValue: $('judgeValue'),
   noteValue: $('noteValue'),
   rollJudge: $('rollJudge'),
+  pitchOffsetBadge: $('pitchOffsetBadge'),
   rollBadge: $('rollBadge'),
   roll: $('roll'),
   timeLabel: $('timeLabel'),
@@ -1117,7 +1118,7 @@ function ingestFrame(frame) {
     }
   }
 
-  const entry = { t: frame.t, hz: frame.hz, clarity: frame.clarity, cents: frame.cents ?? null };
+  const entry = { t: frame.t, hz: frame.hz, clarity: frame.clarity, cents: frame.cents ?? null, rms: frame.rms ?? 0 };
   const last = app.liveFrames.at(-1);
   if (!app.playing && last && Math.abs(last.t - entry.t) < 1e-6) {
     // 停止中は同じ位置に重ねず、最新の 1 フレームだけ表示する
@@ -1247,6 +1248,22 @@ function applyRange() {
   refreshMeter(el.rangeSpan);
 }
 
+/** 直近の音程が半音以上動いているか（Moving 表示用）。 */
+function isMoving(now) {
+  const recent = [];
+  const older = [];
+  for (let i = app.liveFrames.length - 1; i >= 0; i--) {
+    const frame = app.liveFrames[i];
+    if (frame.t < now - 0.55) break;
+    if (!frame.hz) continue;
+    if (frame.t >= now - 0.25) recent.push(hzToMidi(frame.hz));
+    else older.push(hzToMidi(frame.hz));
+  }
+  if (recent.length < 3 || older.length < 3) return false;
+  const average = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
+  return Math.abs(average(recent) - average(older)) >= 0.7;
+}
+
 function updateHud(now) {
   const practice = app.mode === 'practice';
 
@@ -1273,11 +1290,19 @@ function updateHud(now) {
     el.noteValue.textContent = '--';
   }
 
+  const lastFrame = app.liveFrames.at(-1);
+  const lastFresh = lastFrame && now - lastFrame.t < 0.4;
+
   let judge = 'none';
   if (practice) {
-    if (app.playing && app.lastCompare && now - app.lastCompare.t < 0.4 && app.lastCompare.cents != null) {
+    if (app.playing && lastFresh && !lastFrame.hz && lastFrame.rms > rmsThreshold() * 2) {
+      // 声ではなく息（無声音）だが入力がある
+      judge = 'breath';
+    } else if (app.playing && app.lastCompare && now - app.lastCompare.t < 0.4 && app.lastCompare.cents != null) {
       judge = judgeForCents(app.lastCompare.cents);
     }
+  } else if (lastFresh && !lastFrame.hz && lastFrame.rms > rmsThreshold() * 2) {
+    judge = 'breath';
   } else if (fresh) {
     judge = judgeForCents(centsOffPitch(latest.hz));
   }
@@ -1287,16 +1312,29 @@ function updateHud(now) {
   el.rollJudge.textContent = judge === 'none' ? '待機中' : `${JUDGE_LABELS[judge]}!`;
   el.rollJudge.dataset.judge = judge;
 
-  // バッジ（ビブラート安定 / 音程ジャンプ的中）
+  // 半音単位のずれ（VocalScope の "-0.8 st Flat" 相当）
+  const offsetCents = practice
+    ? (app.lastCompare && now - app.lastCompare.t < 0.4 ? app.lastCompare.cents : null)
+    : (fresh ? centsOffPitch(latest.hz) : null);
+  if (offsetCents != null && Math.abs(offsetCents) >= 30) {
+    const semitones = offsetCents / 100;
+    el.pitchOffsetBadge.textContent = `${semitones > 0 ? '+' : ''}${semitones.toFixed(1)} st ${semitones < 0 ? 'Flat' : 'Sharp'}`;
+    el.pitchOffsetBadge.classList.remove('hidden');
+  } else {
+    el.pitchOffsetBadge.classList.add('hidden');
+  }
+
+  // バッジ（Moving / ビブラート安定 / 音程ジャンプ的中）
   let badge = null;
   if (practice && app.playing) {
+    if (isMoving(now)) badge = 'Moving';
     const recent = [];
     for (let i = app.liveFrames.length - 1; i >= 0; i--) {
       const f = app.liveFrames[i];
       if (f.t < now - 0.55) break;
       if (f.cents != null) recent.push(f.cents);
     }
-    if (recent.length >= 8) {
+    if (!badge && recent.length >= 8) {
       const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
       const variance = recent.reduce((a, b) => a + (b - mean) ** 2, 0) / recent.length;
       const sd = Math.sqrt(variance);
