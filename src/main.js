@@ -553,6 +553,13 @@ function saveCloudSettings() {
   }
 }
 
+/** 入力欄の URL・合言葉をアプリに反映して保存する。 */
+function applyCloudInputs() {
+  app.cloudApi = el.cloudApi.value.trim();
+  app.cloudToken = el.cloudToken.value;
+  saveCloudSettings();
+}
+
 async function cloudRequest(path, options = {}) {
   if (!app.cloudApi) throw new Error('Worker の URL を入力してください');
   const response = await fetch(app.cloudApi.replace(/\/+$/, '') + path, {
@@ -577,13 +584,11 @@ async function cloudRefresh() {
     const data = await response.json();
     app.cloudProjects = data.projects || [];
     app.cloudConnected = true;
-    el.cloudRefreshBtn.disabled = false;
     renderCloudList();
     updateTransport();
     setStatus(`クラウドのプロジェクトを ${app.cloudProjects.length} 件読み込みました。`);
   } catch (error) {
     app.cloudConnected = false;
-    el.cloudRefreshBtn.disabled = true;
     updateTransport();
     setStatus(`クラウドに接続できません: ${error.message}`, 'error');
   }
@@ -669,6 +674,7 @@ async function cloudUpload(name, data) {
 
 async function cloudSave() {
   if (!app.ref?.instrumentalBuffer) return;
+  applyCloudInputs();
   try {
     const { name, data } = await buildBundle();
     setStatus(`「${name}」をクラウドに保存しています…（${(data.byteLength / 1048576).toFixed(1)} MB）`);
@@ -973,7 +979,7 @@ function updateTransport() {
       ? '分離済み'
       : 'ボーカル分離';
   el.saveBtn.disabled = !app.ref?.instrumentalBuffer;
-  el.cloudSaveBtn.disabled = !app.cloudConnected || !app.ref?.instrumentalBuffer;
+  el.cloudSaveBtn.disabled = !app.ref?.instrumentalBuffer;
 }
 
 // ------------------------------------------------------------------------ マイク
@@ -1444,12 +1450,13 @@ el.apiBase.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') setApiBase(el.apiBase.value);
 });
 el.cloudConnectBtn.addEventListener('click', () => {
-  app.cloudApi = el.cloudApi.value.trim();
-  app.cloudToken = el.cloudToken.value;
-  saveCloudSettings();
+  applyCloudInputs();
   cloudRefresh();
 });
-el.cloudRefreshBtn.addEventListener('click', cloudRefresh);
+el.cloudRefreshBtn.addEventListener('click', () => {
+  applyCloudInputs();
+  cloudRefresh();
+});
 el.cloudSaveBtn.addEventListener('click', cloudSave);
 for (const button of document.querySelectorAll('.track-btn')) {
   button.addEventListener('click', onTrackSwitch);
