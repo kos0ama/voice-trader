@@ -53,6 +53,7 @@ const el = {
   instrumentFaderOut: $('instrumentFaderOut'),
   harmonyFader: $('harmonyFader'),
   harmonyFaderOut: $('harmonyFaderOut'),
+  harmonyLegend: $('harmonyLegend'),
   refFile: $('refFile'),
   videoFile: $('videoFile'),
   saveName: $('saveName'),
@@ -210,6 +211,7 @@ async function loadReference({ name, buffer }) {
     };
     el.trackTitle.textContent = name;
     el.saveName.value = name.replace(/\.[^.]+$/, '');
+    el.harmonyLegend.classList.add('hidden');
     el.trackSub.textContent = `${formatTime(analysis.duration)} ・ ${analysis.segments.length} 音符を検出`;
     switchMode('practice');
     updateTransport();
@@ -297,6 +299,29 @@ async function applyStems(vocals, instrumental) {
   updateTransport();
 }
 
+/** リード／ハモリから2本のガイドを作る（メインのガイドはリード）。 */
+async function applyHarmonyGuides(lead, backing) {
+  setStatus('ハモリのガイドを作成しています…');
+  const [leadAnalysis, backingAnalysis] = await Promise.all([
+    analyzeReference(lead),
+    analyzeReference(backing),
+  ]);
+  if (!app.ref) return;
+
+  app.ref.frames = leadAnalysis.frames;
+  app.ref.hopSec = leadAnalysis.hopSec;
+  app.ref.segments = leadAnalysis.segments;
+  const backingVoiced = backingAnalysis.frames.some((frame) => frame.hz);
+  app.ref.minMidi = backingVoiced ? Math.min(leadAnalysis.minMidi, backingAnalysis.minMidi) : leadAnalysis.minMidi;
+  app.ref.maxMidi = backingVoiced ? Math.max(leadAnalysis.maxMidi, backingAnalysis.maxMidi) : leadAnalysis.maxMidi;
+  app.ref.harmonyFrames = backingVoiced ? backingAnalysis.frames : null;
+  app.ref.harmonyHopSec = backingAnalysis.hopSec;
+
+  resetSession();
+  el.harmonyLegend.classList.toggle('hidden', !backingVoiced);
+  el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${leadAnalysis.segments.length} 音符（リード）＋ハモリのガイド`;
+}
+
 async function separateHarmony() {
   if (!app.ref || app.harmonySeparating || !app.harmonyAvailable) return;
   app.harmonySeparating = true;
@@ -338,6 +363,7 @@ async function separateHarmony() {
     app.ref.leadBuffer = lead;
     app.ref.backingBuffer = backing;
     setMixer('harmony', app.mixer.harmony);
+    await applyHarmonyGuides(lead, backing);
     setStatus('ハモリ分離が完了しました。ミキサーの「ハモリ」フェーダーで音量を調整できます。');
   } catch (error) {
     console.error(error);
@@ -589,6 +615,7 @@ async function loadBundle(file, array) {
     ]);
     app.ref.leadBuffer = lead;
     app.ref.backingBuffer = backing;
+    await applyHarmonyGuides(lead, backing);
     updateTransport();
   }
 
@@ -1428,6 +1455,8 @@ function buildView(now) {
     showReference: practice && !!app.ref,
     refFrames: practice ? app.ref?.frames ?? null : null,
     hopSec: app.ref?.hopSec ?? 0.01,
+    harmonyFrames: practice ? app.ref?.harmonyFrames ?? null : null,
+    harmonyHopSec: app.ref?.harmonyHopSec ?? app.ref?.hopSec ?? 0.01,
     liveFrames: app.liveFrames,
   };
 }

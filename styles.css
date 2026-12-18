@@ -320,6 +320,7 @@ input[type="range"]:disabled {
 
 .sw.ref { background: rgba(152, 174, 202, 0.85); }
 .sw.live { background: linear-gradient(90deg, #46e8ac, #4fd9d2); }
+.sw.harmony { background: rgba(198, 158, 255, 0.9); }
 
 .legend-hint { margin-left: auto; opacity: 0.75; }
 

@@ -11,6 +11,8 @@ const BOTTOM_PAD = 10;
 const COLORS = {
   ref: 'rgba(152, 174, 202, 0.82)',
   refHalo: 'rgba(130, 175, 220, 0.09)',
+  harmony: 'rgba(198, 158, 255, 0.85)',
+  harmonyHalo: 'rgba(180, 140, 255, 0.08)',
   liveIn: '#46e8ac',
   liveGreat: '#a3e635',
   liveNear: '#ffd166',
@@ -179,9 +181,16 @@ export class PianoRoll {
   }
 
   drawReference(view) {
+    this.drawGuideLine(view.refFrames, view.hopSec, COLORS.refHalo, COLORS.ref);
+    // ハモリがある曲は2本目のガイドを描く
+    if (view.harmonyFrames?.length) {
+      this.drawGuideLine(view.harmonyFrames, view.harmonyHopSec ?? view.hopSec, COLORS.harmonyHalo, COLORS.harmony);
+    }
+  }
+
+  drawGuideLine(frames, hop, haloColor, color) {
     const g = this.ctx;
-    const frames = view.refFrames;
-    const hop = view.hopSec;
+    const view = this.view;
     const t0 = view.t0 - hop * 2;
     const t1 = view.t0 + view.windowSec + hop * 2;
     const i0 = Math.max(0, Math.floor(t0 / hop));
@@ -213,8 +222,8 @@ export class PianoRoll {
     };
 
     // まず太い半透明の帯（おおよその合格ゾーン）、その上に細い基準線
-    stroke(Math.max(4, this.semitonePx() * 0.8), COLORS.refHalo);
-    stroke(1.6, COLORS.ref);
+    stroke(Math.max(4, this.semitonePx() * 0.8), haloColor);
+    stroke(1.6, color);
   }
 
   colorForFrame(frame, view) {
