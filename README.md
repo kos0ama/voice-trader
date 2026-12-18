@@ -149,6 +149,41 @@ winget install --id Cloudflare.cloudflared -e
 - PC とサーバー・トンネルが起動している間だけ使えます
 - スマホと PC が同じ Wi-Fi でなくても使えます（インターネット経由）
 
+### クラウド保存（Cloudflare R2）
+
+分離済みプロジェクトを Cloudflare R2 に保存し、PC でもスマホでも同じ一覧から開けます。保存には `worker/` の Cloudflare Worker を使います。
+
+**初回セットアップ**
+
+```powershell
+# Cloudflare アカウントにログイン（ブラウザが開く）
+npx wrangler login
+
+# R2 バケットを作成
+npx wrangler r2 bucket create voice-trader-projects
+
+cd worker
+# 合言葉を設定（任意の文字列。アプリ側でも同じものを入力）
+npx wrangler secret put AUTH_TOKEN
+
+# Worker をデプロイ
+npx wrangler deploy
+```
+
+デプロイ後に表示される URL（例: `https://voice-trader-projects.xxxx.workers.dev`）をメモします。
+
+**アプリでの使い方**
+
+1. 「クラウド保存」の Worker の URL と合言葉を入力して **接続**
+2. 分離済みの原曲を開いた状態で **クラウドに保存**（保存名は「保存名」欄の名前）
+3. 一覧から **開く** / **削除** ができます
+
+**注意点**
+
+- 合言葉は端末の localStorage に保存されます。Worker の URL を知っていても、合言葉がなければ読み書きできません
+- R2 の無料枠は 10GB まで（1曲あたり数十 MB なので数十曲保存できます）
+- ローカルで試す場合は `cd worker` で `npx wrangler dev` を起動し、URL に `http://localhost:8787`、合言葉に `worker/.dev.vars` の値を入力します
+
 ### コツ
 
 - 原曲は、アカペラ・歌だけ・カラオケなど **旋律がはっきりした音源** ほど解析しやすくなります（フルミックスだとベースや伴奏を拾うことがあります）。

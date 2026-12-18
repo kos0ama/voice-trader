@@ -601,6 +601,54 @@ input[type="range"]:disabled {
   color: var(--muted);
 }
 
+/* クラウド保存パネル */
+.cloud-panel { padding: 12px; }
+
+.cloud-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 2px 10px;
+}
+
+.cloud-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.cloud-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cloud-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+}
+
+.cloud-info strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-info span { color: var(--muted); font-size: 11px; }
+
+.cloud-empty { margin: 4px 2px; font-size: 12px; color: var(--muted); }
+
 .btn {
   appearance: none;
   border: 1px solid transparent;

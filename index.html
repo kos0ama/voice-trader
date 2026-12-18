@@ -176,6 +176,21 @@
       </div>
     </section>
 
+    <section class="panel cloud-panel" aria-label="クラウド保存">
+      <div class="cloud-head">
+        <span class="card-label">クラウド保存</span>
+        <span class="save-hint">Cloudflare R2 に分離済みプロジェクトを保存します</span>
+      </div>
+      <div class="control-row">
+        <input id="cloudApi" class="text-input" type="url" placeholder="Worker の URL（例: https://voice-trader.xxxx.workers.dev）" aria-label="Worker の URL">
+        <input id="cloudToken" class="text-input" type="password" placeholder="合言葉（AUTH_TOKEN）" aria-label="合言葉">
+        <button id="cloudConnectBtn" class="btn ghost" type="button">接続</button>
+        <button id="cloudRefreshBtn" class="btn ghost" type="button" disabled>一覧を更新</button>
+        <button id="cloudSaveBtn" class="btn ghost" type="button" disabled>クラウドに保存</button>
+      </div>
+      <div id="cloudList" class="cloud-list" aria-live="polite"></div>
+    </section>
+
     <p id="status" class="status">
       マイクはブラウザの権限が必要です。ヘッドホンで原曲を聞きながら歌うと精度が上がります。
     </p>

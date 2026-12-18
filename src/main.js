@@ -56,6 +56,12 @@ const el = {
   saveBtn: $('saveBtn'),
   apiBase: $('apiBase'),
   apiApplyBtn: $('apiApplyBtn'),
+  cloudApi: $('cloudApi'),
+  cloudToken: $('cloudToken'),
+  cloudConnectBtn: $('cloudConnectBtn'),
+  cloudRefreshBtn: $('cloudRefreshBtn'),
+  cloudSaveBtn: $('cloudSaveBtn'),
+  cloudList: $('cloudList'),
   offset: $('offset'),
   offsetOut: $('offsetOut'),
   sensitivity: $('sensitivity'),
@@ -98,6 +104,10 @@ const app = {
   playPos: 0,
   seeking: false,
   apiBase: '',
+  cloudApi: '',
+  cloudToken: '',
+  cloudConnected: false,
+  cloudProjects: [],
   offsetSec: 0,
   sensitivity: 55,
   melodyPriority: true,
@@ -364,6 +374,146 @@ async function loadBundle(file, array) {
     syncPresetFromMixer();
   }
   setStatus(`「${name}」を読み込みました。カラオケ再生できます。`);
+}
+
+// ------------------------------------------------------------------ クラウド保存
+
+const CLOUD_SETTINGS_KEY = 'voiceTrader.cloud';
+const CLOUD_PREFIX = 'projects/';
+
+function loadCloudSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CLOUD_SETTINGS_KEY) || '{}');
+    app.cloudApi = saved.api || '';
+    app.cloudToken = saved.token || '';
+  } catch {
+    app.cloudApi = '';
+    app.cloudToken = '';
+  }
+}
+
+function saveCloudSettings() {
+  try {
+    localStorage.setItem(CLOUD_SETTINGS_KEY, JSON.stringify({ api: app.cloudApi, token: app.cloudToken }));
+  } catch {
+    /* 保存できなくても動作に影響はない */
+  }
+}
+
+async function cloudRequest(path, options = {}) {
+  if (!app.cloudApi) throw new Error('Worker の URL を入力してください');
+  const response = await fetch(app.cloudApi.replace(/\/+$/, '') + path, {
+    ...options,
+    headers: { 'x-auth-token': app.cloudToken, ...(options.headers || {}) },
+  });
+  if (!response.ok) {
+    let message = response.statusText || `HTTP ${response.status}`;
+    try {
+      message = (await response.json()).error || message;
+    } catch {
+      /* JSON でないエラーは statusText のまま */
+    }
+    throw new Error(message);
+  }
+  return response;
+}
+
+async function cloudRefresh() {
+  try {
+    const response = await cloudRequest('/api/projects');
+    const data = await response.json();
+    app.cloudProjects = data.projects || [];
+    app.cloudConnected = true;
+    el.cloudRefreshBtn.disabled = false;
+    renderCloudList();
+    updateTransport();
+    setStatus(`クラウドのプロジェクトを ${app.cloudProjects.length} 件読み込みました。`);
+  } catch (error) {
+    app.cloudConnected = false;
+    el.cloudRefreshBtn.disabled = true;
+    updateTransport();
+    setStatus(`クラウドに接続できません: ${error.message}`, 'error');
+  }
+}
+
+function renderCloudList() {
+  el.cloudList.textContent = '';
+  if (!app.cloudProjects.length) {
+    const empty = document.createElement('p');
+    empty.className = 'cloud-empty';
+    empty.textContent = '保存されたプロジェクトはありません。';
+    el.cloudList.append(empty);
+    return;
+  }
+  for (const project of app.cloudProjects) {
+    const item = document.createElement('div');
+    item.className = 'cloud-item';
+
+    const info = document.createElement('div');
+    info.className = 'cloud-info';
+    const name = document.createElement('strong');
+    name.textContent = project.name;
+    const meta = document.createElement('span');
+    const date = project.uploaded ? new Date(project.uploaded).toLocaleString() : '';
+    meta.textContent = `${date} ・ ${(project.size / 1048576).toFixed(1)} MB`;
+    info.append(name, meta);
+
+    const open = document.createElement('button');
+    open.className = 'btn ghost small';
+    open.type = 'button';
+    open.textContent = '開く';
+    open.addEventListener('click', () => cloudOpen(project));
+
+    const remove = document.createElement('button');
+    remove.className = 'btn ghost small';
+    remove.type = 'button';
+    remove.textContent = '削除';
+    remove.addEventListener('click', () => cloudDelete(project));
+
+    item.append(info, open, remove);
+    el.cloudList.append(item);
+  }
+}
+
+async function cloudSave() {
+  if (!app.ref?.instrumentalBuffer) return;
+  try {
+    const { name, data } = await buildBundle();
+    setStatus(`「${name}」をクラウドに保存しています…（${(data.byteLength / 1048576).toFixed(1)} MB）`);
+    await cloudRequest(`/api/projects/${encodeURIComponent(`${name}.vtvoice`)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: data,
+    });
+    setStatus(`「${name}」をクラウドに保存しました。`);
+    await cloudRefresh();
+  } catch (error) {
+    setStatus(`クラウドへの保存に失敗しました: ${error.message}`, 'error');
+  }
+}
+
+async function cloudOpen(project) {
+  try {
+    const fileName = project.key.replace(new RegExp(`^${CLOUD_PREFIX}`), '');
+    setStatus(`「${project.name}」をクラウドから読み込んでいます…`);
+    const response = await cloudRequest(`/api/projects/${encodeURIComponent(fileName)}`);
+    const array = await response.arrayBuffer();
+    await loadBundle({ name: project.name }, array);
+  } catch (error) {
+    setStatus(`クラウドからの読み込みに失敗しました: ${error.message}`, 'error');
+  }
+}
+
+async function cloudDelete(project) {
+  if (!window.confirm(`「${project.name}」をクラウドから削除しますか？`)) return;
+  try {
+    const fileName = project.key.replace(new RegExp(`^${CLOUD_PREFIX}`), '');
+    await cloudRequest(`/api/projects/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+    setStatus(`「${project.name}」を削除しました。`);
+    await cloudRefresh();
+  } catch (error) {
+    setStatus(`削除に失敗しました: ${error.message}`, 'error');
+  }
 }
 
 // ---------------------------------------------------------------------- ミキサー
@@ -635,6 +785,7 @@ function updateTransport() {
       ? '分離済み'
       : 'ボーカル分離';
   el.saveBtn.disabled = !app.ref?.instrumentalBuffer;
+  el.cloudSaveBtn.disabled = !app.cloudConnected || !app.ref?.instrumentalBuffer;
 }
 
 // ------------------------------------------------------------------------ マイク
@@ -1104,6 +1255,14 @@ el.apiApplyBtn.addEventListener('click', () => setApiBase(el.apiBase.value));
 el.apiBase.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') setApiBase(el.apiBase.value);
 });
+el.cloudConnectBtn.addEventListener('click', () => {
+  app.cloudApi = el.cloudApi.value.trim();
+  app.cloudToken = el.cloudToken.value;
+  saveCloudSettings();
+  cloudRefresh();
+});
+el.cloudRefreshBtn.addEventListener('click', cloudRefresh);
+el.cloudSaveBtn.addEventListener('click', cloudSave);
 for (const button of document.querySelectorAll('.track-btn')) {
   button.addEventListener('click', onTrackSwitch);
 }
@@ -1211,6 +1370,10 @@ try {
   app.apiBase = '';
 }
 el.apiBase.value = app.apiBase;
+
+loadCloudSettings();
+el.cloudApi.value = app.cloudApi;
+el.cloudToken.value = app.cloudToken;
 
 // サーバー側の音源分離が使えるか確認する
 checkSeparation();

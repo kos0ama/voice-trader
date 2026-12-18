@@ -1,0 +1,8 @@
+name = "voice-trader-projects"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# R2 バケット（フロントエンドからは Worker 経由でのみ読み書きする）
+[[r2_buckets]]
+binding = "PROJECTS"
+bucket_name = "voice-trader-projects"

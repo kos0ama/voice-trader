@@ -4,3 +4,6 @@ certs/
 node_modules/
 tmp/
 *.log
+worker/.dev.vars
+worker/.wrangler/
+.wrangler/
