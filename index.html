@@ -104,7 +104,7 @@
             <input id="mixFader" class="fader" type="range" min="0" max="150" value="100" orient="vertical" aria-label="原曲の音量">
             <div class="meter" aria-hidden="true"></div>
           </div>
-          <div class="channel-meta"><span>原曲</span><output id="mixFaderOut" for="mixFader">100</output></div>
+          <div class="channel-meta"><span>原曲</span><output id="mixFaderOut" for="mixFader">0 dB</output></div>
           <button class="track-btn active" type="button" data-track="mix">原曲</button>
         </div>
         <div class="channel">
@@ -112,7 +112,7 @@
             <input id="vocalFader" class="fader" type="range" min="0" max="150" value="0" orient="vertical" aria-label="ボーカルの音量" disabled>
             <div class="meter" aria-hidden="true"></div>
           </div>
-          <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">0</output></div>
+          <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">-∞ dB</output></div>
           <button class="track-btn" type="button" data-track="vocals">ボーカル</button>
         </div>
         <div class="channel">
@@ -120,7 +120,7 @@
             <input id="instrumentFader" class="fader" type="range" min="0" max="150" value="100" orient="vertical" aria-label="伴奏の音量" disabled>
             <div class="meter" aria-hidden="true"></div>
           </div>
-          <div class="channel-meta"><span>伴奏</span><output id="instrumentFaderOut" for="instrumentFader">100</output></div>
+          <div class="channel-meta"><span>伴奏</span><output id="instrumentFaderOut" for="instrumentFader">0 dB</output></div>
           <button class="track-btn" type="button" data-track="instrumental">カラオケ</button>
         </div>
         <div class="channel">

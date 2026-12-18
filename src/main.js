@@ -720,6 +720,15 @@ function mixerGain(value) {
   return Math.pow(10, ((v - 100) / 50) * (10 / 20));
 }
 
+/** フェーダー値を dB 表記にする（mixerGain の逆）。 */
+function formatDb(value) {
+  const v = clamp(Number(value) || 0, 0, 150);
+  if (v === 0) return '-∞ dB';
+  const db = v <= 100 ? 40 * Math.log10(v / 100) : (v - 100) / 5;
+  const text = db.toFixed(1).replace(/\.0$/, '');
+  return `${db > 0 ? '+' : ''}${text} dB`;
+}
+
 /** フェーダー値を右側のメーター（0〜100%）に反映する。 */
 function refreshMeter(input) {
   const min = Number(input.min) || 0;
@@ -761,7 +770,7 @@ function setMixer(track, value) {
   app.mixer[track] = level;
   const { input, output } = mixerControls(track);
   if (input.value !== String(level)) input.value = String(level);
-  output.textContent = String(level);
+  output.textContent = formatDb(level);
 
   const gain = app.playback?.gains?.[track];
   if (gain && app.ctx) {
