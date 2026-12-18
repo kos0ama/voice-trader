@@ -31,7 +31,7 @@ export function isBundle(arrayBuffer) {
  *           entries: Array<{ key: string, data: ArrayBuffer }> }} bundle
  * @returns {ArrayBuffer}
  */
-export function encodeBundle({ name, createdAt, duration, mixer, parts, videoMime, entries }) {
+export function encodeBundle({ name, createdAt, duration, mixer, parts, partLevels, videoMime, entries }) {
   const payload = entries.map(({ data }) => new Uint8Array(data));
   const manifest = [];
   let offset = 0;
@@ -41,7 +41,7 @@ export function encodeBundle({ name, createdAt, duration, mixer, parts, videoMim
   });
 
   const meta = encoder.encode(
-    JSON.stringify({ name, createdAt, duration, mixer, parts, videoMime, entries: manifest }),
+    JSON.stringify({ name, createdAt, duration, mixer, parts, partLevels, videoMime, entries: manifest }),
   );
   const headerSize = 12 + meta.byteLength;
   const total = headerSize + offset;

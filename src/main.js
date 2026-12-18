@@ -118,6 +118,7 @@ const app = {
   separationAvailable: false,
   harmonyAvailable: false,
   parts: { lead: true, harmony: true, instrumental: true },
+  partLevels: { lead: 100, harmony: 100, instrumental: 100 },
   mixer: { mix: 100, vocals: 100, instrumental: 100, harmony: 100 },
   rangeAuto: true,
   autoLo: 45,
@@ -289,6 +290,8 @@ async function applyStems(vocals, instrumental) {
   setMixer('vocals', 100);
   setMixer('instrumental', 100);
   setMixer('harmony', 100);
+  app.parts = { lead: true, harmony: true, instrumental: true };
+  app.partLevels = { lead: 100, harmony: 100, instrumental: 100 };
   updatePartButtons();
   el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${analysis.segments.length} 音符（ボーカル）・カラオケ再生できます`;
   updateTransport();
@@ -525,6 +528,7 @@ async function buildBundle() {
     duration: app.ref.duration,
     mixer: { ...app.mixer },
     parts: { ...app.parts },
+    partLevels: { ...app.partLevels },
     videoMime,
     entries,
   });
@@ -597,6 +601,9 @@ async function loadBundle(file, array) {
   }
   if (bundle.parts) {
     app.parts = { lead: true, harmony: true, instrumental: true, ...bundle.parts };
+  }
+  if (bundle.partLevels) {
+    app.partLevels = { lead: 100, harmony: 100, instrumental: 100, ...bundle.partLevels };
   }
   updatePartButtons();
   setStatus(`「${name}」を読み込みました。カラオケ再生できます。`);
@@ -865,21 +872,30 @@ function channelGainValue(track) {
   return on ? mixerGain(app.mixer[track]) : 0;
 }
 
-/** 原曲／ボーカル／ハモリ／カラオケの ON/OFF。 */
+/** パートとミキサーのチャンネルの対応。 */
+const PART_TRACKS = { lead: 'vocals', harmony: 'harmony', instrumental: 'instrumental' };
+
+/** 原曲／ボーカル／ハモリ／カラオケの ON/OFF。OFF にしたときのフェーダー位置は覚えておく。 */
 function togglePart(part) {
   if (part === 'all') {
     app.parts = { lead: true, harmony: true, instrumental: true };
+    for (const [key, track] of Object.entries(PART_TRACKS)) {
+      setMixer(track, app.partLevels[key] ?? 100);
+    }
   } else {
-    app.parts[part] = !app.parts[part];
-  }
-  updatePartButtons();
-
-  for (const track of ['vocals', 'harmony', 'instrumental']) {
-    const gain = app.playback?.gains?.[track];
-    if (gain && app.ctx) {
-      gain.gain.setTargetAtTime(channelGainValue(track), app.ctx.currentTime, 0.02);
+    const track = PART_TRACKS[part];
+    if (app.parts[part]) {
+      // OFF: 今の位置を覚えて 0 にする
+      if (app.mixer[track] > 0) app.partLevels[part] = app.mixer[track];
+      app.parts[part] = false;
+      setMixer(track, 0);
+    } else {
+      // ON: 覚えていた位置に戻す
+      app.parts[part] = true;
+      setMixer(track, app.partLevels[part] ?? 100);
     }
   }
+  updatePartButtons();
 
   const labels = { lead: 'ボーカル', harmony: 'ハモリ', instrumental: 'カラオケ' };
   setStatus(
@@ -887,6 +903,12 @@ function togglePart(part) {
       ? 'すべてのパートを ON にしました。'
       : `${labels[part]}を ${app.parts[part] ? 'ON' : 'OFF'} にしました。`,
   );
+}
+
+/** ON のままフェーダーを動かしたら、その位置を覚え直す。 */
+function rememberPartLevel(part, input) {
+  const value = Number(input.value);
+  if (app.parts[part] && value > 0) app.partLevels[part] = value;
 }
 
 function updatePartButtons() {
@@ -1549,12 +1571,15 @@ el.mixFader.addEventListener('input', () => {
 });
 el.vocalFader.addEventListener('input', () => {
   setMixer('vocals', el.vocalFader.value);
+  rememberPartLevel('lead', el.vocalFader);
 });
 el.instrumentFader.addEventListener('input', () => {
   setMixer('instrumental', el.instrumentFader.value);
+  rememberPartLevel('instrumental', el.instrumentFader);
 });
 el.harmonyFader.addEventListener('input', () => {
   setMixer('harmony', el.harmonyFader.value);
+  rememberPartLevel('harmony', el.harmonyFader);
 });
 
 // フェーダーの初期値（リセットで戻す）
@@ -1570,6 +1595,7 @@ el.resetBtn.addEventListener('click', () => {
   // すべてのフェーダーを初期値に戻す
   for (const [track, value] of Object.entries(MIXER_DEFAULTS)) setMixer(track, value);
   app.parts = { lead: true, harmony: true, instrumental: true };
+  app.partLevels = { lead: 100, harmony: 100, instrumental: 100 };
   updatePartButtons();
   for (const [input, value] of [[el.offset, 0], [el.sensitivity, 55]]) {
     input.value = String(value);
