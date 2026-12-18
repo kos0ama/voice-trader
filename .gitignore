@@ -7,3 +7,11 @@ tmp/
 worker/.dev.vars
 worker/.wrangler/
 .wrangler/
+
+# 環境変数（.env.example だけはコミットする）
+.env
+.env.*
+!.env.example
+worker/.env
+worker/.env.*
+!worker/.env.example
