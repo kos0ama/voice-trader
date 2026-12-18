@@ -497,6 +497,7 @@ async function saveBundle() {
 
 /** 保存ファイルを開いて、原曲と分離音源をセットする。 */
 async function loadBundle(file, array) {
+  await ensureCtx();
   const bundle = decodeBundle(array);
   const name = bundle.name || file.name.replace(/\.[^.]+$/, '');
   if (!bundle.entries.mix) throw new Error('ミックス音源が入っていません');
