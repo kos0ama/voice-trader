@@ -13,6 +13,7 @@
 - **音程比較と採点**: セント単位のずれから `PERFECT` / `GREAT` / `GOOD` / `MISS` 判定と 0〜100 の一致度。`Breath`（息）・`Moving`（音程移動）・`ハイトーン` の状態表示、半音単位のずれ（`-0.5 st Flat` など）、マイク入力レベルの履歴
 - **原曲の保存と呼び出し**: 分離済みの原曲を名前付きの 1 ファイル（`.vtvoice`）に保存でき、次回は「ファイルを開く」で読み込むだけで分離をやり直さずにカラオケ再生できる
 - **ボーカル分離（Demucs）とカラオケモード**: 原曲をボーカルと伴奏に分離し、伴奏を再生しながらボーカルの音程をお手本に歌える（原曲／カラオケ／ボーカルを切り替え可能）
+- **ハモリ分離**: ボーカルをリードとハモリ（バッキング）に分け、ミキサーの「ハモリ」フェーダーで音量を調整できる
 - **ミキサー**: ボーカル／伴奏の音量、音ズレ補正、マイク感度、表示音域の中心・幅を縦フェーダーで調整。音量・マイク感度は 0〜150 のスケールで 100 が標準位置（音量は上端で +10 dB まで増幅）。音量チャンネルのバーは再生中の実音量（VU メーター）に追従し、その他のバーはフェーダー値を表示。フェーダーの値は再生中のゲインに即時反映（音量フェーダーは分離後に有効）
 - **伴奏を避ける（メロディ優先）**: 伴奏入りの音源でも音程線が 1〜2 オクターブ上下に暴れないよう、オクターブ誤検出を折り畳み（オン／オフ可）
 - **ビブラート検出**・**音程ジャンプ的中**などのバッジ
@@ -44,6 +45,25 @@ uv pip install --python .venv-demucs\Scripts\python.exe demucs numpy
 - 分離は CPU で動きます。目安として 10 秒の音声に約 20 秒、3 分の曲で 6〜8 分ほどかかります
 - 初回はモデル `htdemucs`（約 80MB）のダウンロードがあります
 - 分離結果は一時フォルダに保存され、サーバー再起動時に削除されます（直近 5 曲分だけ保持）
+
+### ハモリ分離（任意・Mel-Band RoFormer）
+
+ボーカルを **リード** と **ハモリ（バッキング）** に分けます。
+
+```powershell
+# モデル（約 464MB）を models\mel-band-roformer に置く
+New-Item -ItemType Directory -Force models\mel-band-roformer
+Invoke-WebRequest "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student/resolve/main/config.yaml" -OutFile models\mel-band-roformer\config.yaml
+Invoke-WebRequest "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student/resolve/main/model.safetensors" -OutFile models\mel-band-roformer\model.safetensors
+
+# 追加の依存（Demucs の venv に）
+uv pip install --python .venv-demucs\Scripts\python.exe librosa rotary_embedding_torch
+```
+
+- モデル: [musetric/mel-band-roformer-duality-kara2-student](https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student)（重みは Apache-2.0、推論コードは MIT で `tools/vendor/` に同梱）
+- 44.1kHz ステレオを 11 秒ずつ処理します。CPU で 70 秒の音源に約 1 分かかりました
+- `models/` は git 対象外です
+- API: `POST /api/harmony`（WAV を送ると `lead` / `backing` の URL を返す）、`GET /api/harmony/<id>/<lead|backing>.wav`
 
 ### スマホで使う
 
@@ -204,6 +224,7 @@ voice-trader/
 ├─ server.mjs                 静的サーバー + 分離 API
 ├─ tools/
 │  └─ separate.py             Demucs によるボーカル／伴奏の分離
+│  └─ harmony.py              リード／ハモリの分離（Mel-Band RoFormer）
 ├─ src/
 │  ├─ main.js                 アプリ本体（状態管理・採点・UI 更新）
 │  ├─ lib/

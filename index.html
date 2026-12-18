@@ -128,6 +128,13 @@
         </div>
         <div class="channel">
           <div class="channel-strip">
+            <input id="harmonyFader" class="fader" type="range" min="0" max="150" value="100" orient="vertical" aria-label="ハモリの音量" disabled>
+            <div class="meter" aria-hidden="true"></div>
+          </div>
+          <div class="channel-meta"><span>ハモリ</span><output id="harmonyFaderOut" for="harmonyFader">0 dB</output></div>
+        </div>
+        <div class="channel">
+          <div class="channel-strip">
             <input id="offset" class="fader" type="range" min="-500" max="500" step="10" value="0" orient="vertical" aria-label="音ズレ補正">
             <div class="meter" aria-hidden="true"></div>
           </div>
@@ -165,6 +172,7 @@
         <label class="file-btn">ファイルを開く<input id="refFile" type="file" accept="audio/*,video/*,.vtvoice"></label>
         <label class="file-btn">動画（任意）<input id="videoFile" type="file" accept="video/*"></label>
         <button id="separateBtn" class="btn ghost" type="button" disabled>ボーカル分離</button>
+        <button id="harmonyBtn" class="btn ghost" type="button" disabled>ハモリ分離</button>
         <label class="check"><input id="melodyPriority" type="checkbox" checked> 伴奏を避ける（メロディ優先）</label>
       </div>
       <div class="control-row">

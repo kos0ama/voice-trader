@@ -395,7 +395,7 @@ input[type="range"]:disabled {
 }
 
 .mixer-strips {
-  --strip-w: clamp(44px, 8vw, 56px);
+  --strip-w: clamp(40px, 8vw, 56px);
   --strip-h: calc(var(--strip-w) * 1606 / 608);
   --cap: calc(var(--strip-w) * 0.44);
   display: flex;

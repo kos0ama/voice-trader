@@ -30,6 +30,13 @@ await mkdir(stemsRoot, { recursive: true });
 
 let separationBusy = false;
 
+// ハモリ分離（リード／ハモリ）用
+const harmonyScript = join(root, 'tools', 'harmony.py');
+const harmonyModelDir = join(root, 'models', 'mel-band-roformer');
+const harmonyRoot = join(tmpdir(), 'voice-trader-harmony');
+await mkdir(harmonyRoot, { recursive: true });
+let harmonyBusy = false;
+
 // 別オリジン（GitHub Pages など）から API を呼べるようにする
 const corsHeaders = {
   'access-control-allow-origin': '*',
@@ -65,13 +72,28 @@ async function separationAvailable() {
   }
 }
 
+async function harmonyAvailable() {
+  try {
+    await stat(venvPython);
+    await stat(harmonyScript);
+    await stat(join(harmonyModelDir, 'model.safetensors'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function runSeparator(inputPath, vocalsPath, instrumentalPath) {
+  return runPython([separatorScript, inputPath, vocalsPath, instrumentalPath]);
+}
+
+function runHarmony(inputPath, leadPath, backingPath) {
+  return runPython([harmonyScript, inputPath, leadPath, backingPath]);
+}
+
+function runPython(args) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(
-      venvPython,
-      [separatorScript, inputPath, vocalsPath, instrumentalPath],
-      { cwd: root },
-    );
+    const child = spawn(venvPython, args, { cwd: root });
     let tail = '';
     const collect = (chunk) => {
       const text = chunk.toString();
@@ -108,6 +130,26 @@ async function pruneStems() {
   }
 }
 
+/** リクエストボディの WAV を読む。失敗時は応答を書いて null を返す。 */
+async function readAudioBody(req, res) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBodyBytes) {
+      res.writeHead(413, { 'content-type': 'text/plain; charset=utf-8' }).end('ファイルが大きすぎます');
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  const input = Buffer.concat(chunks);
+  if (!input.length) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('音声データがありません');
+    return null;
+  }
+  return input;
+}
+
 async function handleSeparate(req, res) {
   if (separationBusy) {
     res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8' }).end('別の分離処理が実行中です');
@@ -118,21 +160,8 @@ async function handleSeparate(req, res) {
     return;
   }
 
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > maxBodyBytes) {
-      res.writeHead(413, { 'content-type': 'text/plain; charset=utf-8' }).end('ファイルが大きすぎます');
-      return;
-    }
-    chunks.push(chunk);
-  }
-  const input = Buffer.concat(chunks);
-  if (!input.length) {
-    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('音声データがありません');
-    return;
-  }
+  const input = await readAudioBody(req, res);
+  if (!input) return;
 
   separationBusy = true;
   const id = `${Date.now()}-${randomUUID()}`;
@@ -166,6 +195,50 @@ async function handleSeparate(req, res) {
   }
 }
 
+async function handleHarmony(req, res) {
+  if (harmonyBusy) {
+    res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8' }).end('別のハモリ分離が実行中です');
+    return;
+  }
+  if (!(await harmonyAvailable())) {
+    res.writeHead(501, { 'content-type': 'text/plain; charset=utf-8' }).end('ハモリ分離がセットアップされていません');
+    return;
+  }
+
+  const input = await readAudioBody(req, res);
+  if (!input) return;
+
+  harmonyBusy = true;
+  const id = `${Date.now()}-${randomUUID()}`;
+  const dir = join(harmonyRoot, id);
+  const inputPath = join(dir, 'input.wav');
+  const leadPath = join(dir, 'lead.wav');
+  const backingPath = join(dir, 'backing.wav');
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(inputPath, input);
+    await runHarmony(inputPath, leadPath, backingPath);
+    await rm(inputPath, { force: true });
+    const payload = JSON.stringify({
+      id,
+      lead: `/api/harmony/${id}/lead.wav`,
+      backing: `/api/harmony/${id}/backing.wav`,
+    });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(payload);
+  } catch (error) {
+    console.error(error);
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    if (!res.headersSent) {
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(`ハモリ分離に失敗しました: ${error.message}`);
+    } else {
+      res.end();
+    }
+  } finally {
+    harmonyBusy = false;
+  }
+}
+
 async function handleRequest(req, res) {
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -181,18 +254,35 @@ async function handleRequest(req, res) {
 
     if (url.pathname === '/api/separation') {
       const available = await separationAvailable();
+      const harmony = await harmonyAvailable();
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ available, busy: separationBusy, model: 'htdemucs' }));
+      res.end(JSON.stringify({ available, busy: separationBusy, model: 'htdemucs', harmonyAvailable: harmony, harmonyBusy }));
       return;
     }
     if (url.pathname === '/api/separate' && req.method === 'POST') {
       await handleSeparate(req, res);
       return;
     }
+    if (url.pathname === '/api/harmony' && req.method === 'POST') {
+      await handleHarmony(req, res);
+      return;
+    }
 
     const stemMatch = url.pathname.match(/^\/api\/stems\/([\w-]+)\/(vocals|instrumental)\.wav$/);
     if (stemMatch && req.method === 'GET') {
       const body = await readFile(join(stemsRoot, stemMatch[1], `${stemMatch[2]}.wav`));
+      res.writeHead(200, {
+        'content-type': 'audio/wav',
+        'content-length': body.length,
+        'cache-control': 'no-store',
+      });
+      res.end(body);
+      return;
+    }
+
+    const harmonyMatch = url.pathname.match(/^\/api\/harmony\/([\w-]+)\/(lead|backing)\.wav$/);
+    if (harmonyMatch && req.method === 'GET') {
+      const body = await readFile(join(harmonyRoot, harmonyMatch[1], `${harmonyMatch[2]}.wav`));
       res.writeHead(200, {
         'content-type': 'audio/wav',
         'content-length': body.length,

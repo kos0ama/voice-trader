@@ -3,6 +3,7 @@ certs/
 .venv-demucs/
 node_modules/
 tmp/
+models/
 *.log
 worker/.dev.vars
 worker/.wrangler/

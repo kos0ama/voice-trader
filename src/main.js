@@ -44,12 +44,15 @@ const el = {
   seek: $('seek'),
   resetBtn: $('resetBtn'),
   separateBtn: $('separateBtn'),
+  harmonyBtn: $('harmonyBtn'),
   mixFader: $('mixFader'),
   mixFaderOut: $('mixFaderOut'),
   vocalFader: $('vocalFader'),
   vocalFaderOut: $('vocalFaderOut'),
   instrumentFader: $('instrumentFader'),
   instrumentFaderOut: $('instrumentFaderOut'),
+  harmonyFader: $('harmonyFader'),
+  harmonyFaderOut: $('harmonyFaderOut'),
   refFile: $('refFile'),
   videoFile: $('videoFile'),
   saveName: $('saveName'),
@@ -111,9 +114,11 @@ const app = {
   sensitivity: 55,
   melodyPriority: true,
   separating: false,
+  harmonySeparating: false,
   separationAvailable: false,
+  harmonyAvailable: false,
   playTrack: 'mix',
-  mixer: { mix: 100, vocals: 100, instrumental: 100 },
+  mixer: { mix: 100, vocals: 100, instrumental: 100, harmony: 100 },
   rangeAuto: true,
   autoLo: 45,
   autoHi: 69,
@@ -290,6 +295,58 @@ async function applyStems(vocals, instrumental) {
   updateTransport();
 }
 
+async function separateHarmony() {
+  if (!app.ref || app.harmonySeparating || !app.harmonyAvailable) return;
+  app.harmonySeparating = true;
+  updateTransport();
+
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const sec = Math.round((Date.now() - started) / 1000);
+    setStatus(`ハモリを分離しています… ${sec} 秒（CPU では数分かかることがあります）`);
+  }, 1000);
+  setStatus('ハモリを分離しています…');
+
+  try {
+    const wav = encodeWav(app.ref.buffer);
+    const response = await fetch(apiUrl('/api/harmony'), {
+      method: 'POST',
+      headers: { 'content-type': 'audio/wav' },
+      body: wav,
+    });
+    if (!response.ok) throw new Error((await response.text()) || response.statusText);
+    const info = await response.json();
+
+    const [leadBytes, backingBytes] = await Promise.all([
+      fetch(apiUrl(info.lead)).then((r) => {
+        if (!r.ok) throw new Error('リードの取得に失敗しました');
+        return r.arrayBuffer();
+      }),
+      fetch(apiUrl(info.backing)).then((r) => {
+        if (!r.ok) throw new Error('ハモリの取得に失敗しました');
+        return r.arrayBuffer();
+      }),
+    ]);
+    const [lead, backing] = await Promise.all([
+      app.ctx.decodeAudioData(leadBytes),
+      app.ctx.decodeAudioData(backingBytes),
+    ]);
+
+    pausePlayback();
+    app.ref.leadBuffer = lead;
+    app.ref.backingBuffer = backing;
+    setMixer('harmony', app.mixer.harmony);
+    setStatus('ハモリ分離が完了しました。ミキサーの「ハモリ」フェーダーで音量を調整できます。');
+  } catch (error) {
+    console.error(error);
+    setStatus(`ハモリ分離に失敗しました: ${error.message}`, 'error');
+  } finally {
+    clearInterval(timer);
+    app.harmonySeparating = false;
+    updateTransport();
+  }
+}
+
 // ---------------------------------------------------------------- 保存と呼び出し
 
 // 音声の保存形式。WebCodecs が使えるブラウザでは Opus で圧縮する（WAV の約 1/10）。
@@ -446,6 +503,8 @@ async function buildBundle() {
     ['vocals', app.ref.vocalsBuffer],
     ['instrumental', app.ref.instrumentalBuffer],
   ];
+  if (app.ref.leadBuffer) tracks.push(['lead', app.ref.leadBuffer]);
+  if (app.ref.backingBuffer) tracks.push(['backing', app.ref.backingBuffer]);
   const entries = [];
   for (const [key, buffer] of tracks) {
     if (canUseOpus()) {
@@ -518,11 +577,23 @@ async function loadBundle(file, array) {
   ]);
   await applyStems(vocals, instrumental);
 
+  // ハモリ分離まで保存されていれば復元する
+  if (bundle.entries.lead && bundle.entries.backing) {
+    const [lead, backing] = await Promise.all([
+      decodeBundleEntry(bundle, 'lead'),
+      decodeBundleEntry(bundle, 'backing'),
+    ]);
+    app.ref.leadBuffer = lead;
+    app.ref.backingBuffer = backing;
+    updateTransport();
+  }
+
   // 保存時のミキサー位置を復元する
   if (bundle.mixer) {
     setMixer('mix', bundle.mixer.mix ?? 100);
     setMixer('vocals', bundle.mixer.vocals ?? 0);
     setMixer('instrumental', bundle.mixer.instrumental ?? 100);
+    setMixer('harmony', bundle.mixer.harmony ?? 100);
     syncPresetFromMixer();
   }
   setStatus(`「${name}」を読み込みました。カラオケ再生できます。`);
@@ -738,11 +809,11 @@ function refreshMeter(input) {
 
 // 音量チャンネル（原曲・ボーカル・伴奏）のメーターは実際の音声レベルで動かす
 const meterData = new Uint8Array(1024);
-const meterLevel = { mix: 0, vocals: 0, instrumental: 0 };
+const meterLevel = { mix: 0, vocals: 0, instrumental: 0, harmony: 0 };
 
 function updateLiveMeters() {
   const analysers = app.playback?.analysers;
-  for (const track of ['mix', 'vocals', 'instrumental']) {
+  for (const track of ['mix', 'vocals', 'instrumental', 'harmony']) {
     const { input } = mixerControls(track);
     let target = 0;
     const analyser = analysers?.[track];
@@ -780,6 +851,7 @@ function setMixer(track, value) {
 function mixerControls(track) {
   if (track === 'mix') return { input: el.mixFader, output: el.mixFaderOut };
   if (track === 'vocals') return { input: el.vocalFader, output: el.vocalFaderOut };
+  if (track === 'harmony') return { input: el.harmonyFader, output: el.harmonyFaderOut };
   return { input: el.instrumentFader, output: el.instrumentFaderOut };
 }
 
@@ -874,8 +946,8 @@ async function startPlayback() {
   analysers.mix = masterAnalyser;
 
   if (app.ref.vocalsBuffer && app.ref.instrumentalBuffer) {
-    // 分離済み: ボーカルと伴奏を同時に再生し、ミキサーのゲインで音量を決める
-    for (const track of ['vocals', 'instrumental']) {
+    // 分離済み: 各ステムを同時に再生し、ミキサーのゲインで音量を決める
+    const addStem = (track, buffer) => {
       const gain = app.ctx.createGain();
       gain.gain.value = mixerGain(app.mixer[track]);
 
@@ -887,7 +959,7 @@ async function startPlayback() {
       analyser.connect(masterGain);
 
       const source = app.ctx.createBufferSource();
-      source.buffer = track === 'vocals' ? app.ref.vocalsBuffer : app.ref.instrumentalBuffer;
+      source.buffer = buffer;
       source.connect(gain);
       source.start(startAt, offset);
 
@@ -895,7 +967,11 @@ async function startPlayback() {
       gains[track] = gain;
       analysers[track] = analyser;
       leader = source;
-    }
+    };
+
+    addStem('vocals', app.ref.leadBuffer ?? app.ref.vocalsBuffer);
+    addStem('instrumental', app.ref.instrumentalBuffer);
+    if (app.ref.backingBuffer) addStem('harmony', app.ref.backingBuffer);
   } else {
     const source = app.ctx.createBufferSource();
     source.buffer = app.ref.buffer;
@@ -982,6 +1058,13 @@ function updateTransport() {
   el.mixFader.disabled = !app.ref;
   el.vocalFader.disabled = !hasStems;
   el.instrumentFader.disabled = !hasStems;
+  el.harmonyFader.disabled = !app.ref?.backingBuffer;
+  el.harmonyBtn.disabled = !app.ref || !app.harmonyAvailable || app.harmonySeparating;
+  el.harmonyBtn.textContent = app.harmonySeparating
+    ? '分離中…'
+    : app.ref?.backingBuffer
+      ? '分離済み'
+      : 'ハモリ分離';
   el.separateBtn.disabled = !app.ref || !app.separationAvailable || app.separating;
   el.separateBtn.textContent = app.separating
     ? '分離中…'
@@ -1432,6 +1515,7 @@ el.seek.addEventListener('input', () => {
 });
 el.seek.addEventListener('change', () => { seek(Number(el.seek.value)); });
 el.separateBtn.addEventListener('click', separateVocals);
+el.harmonyBtn.addEventListener('click', separateHarmony);
 el.saveBtn.addEventListener('click', () => {
   saveBundle().catch((error) => {
     console.error(error);
@@ -1468,9 +1552,12 @@ el.instrumentFader.addEventListener('input', () => {
   setMixer('instrumental', el.instrumentFader.value);
   syncPresetFromMixer();
 });
+el.harmonyFader.addEventListener('input', () => {
+  setMixer('harmony', el.harmonyFader.value);
+});
 
 // フェーダーの初期値（リセットで戻す）
-const MIXER_DEFAULTS = { mix: 100, vocals: 0, instrumental: 100 };
+const MIXER_DEFAULTS = { mix: 100, vocals: 0, instrumental: 100, harmony: 100 };
 
 el.resetBtn.addEventListener('click', () => {
   pausePlayback();
@@ -1548,10 +1635,12 @@ function checkSeparation() {
     .then((response) => response.json())
     .then((info) => {
       app.separationAvailable = !!info.available;
+      app.harmonyAvailable = !!info.harmonyAvailable;
       updateTransport();
     })
     .catch(() => {
       app.separationAvailable = false;
+      app.harmonyAvailable = false;
       updateTransport();
     });
 }
@@ -1590,7 +1679,7 @@ applyRange();
 // すべてのフェーダーでメーターを値に追従させる
 // （音量チャンネルは実音量の VU メーターが担当するので除く）
 document.querySelectorAll('.fader').forEach((input) => {
-  if (input === el.vocalFader || input === el.instrumentFader) return;
+  if (input === el.vocalFader || input === el.instrumentFader || input === el.harmonyFader) return;
   input.addEventListener('input', () => refreshMeter(input));
   refreshMeter(input);
 });
