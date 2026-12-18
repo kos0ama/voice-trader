@@ -35,8 +35,8 @@ export function encodeBundle({ name, createdAt, duration, mixer, videoMime, entr
   const payload = entries.map(({ data }) => new Uint8Array(data));
   const manifest = [];
   let offset = 0;
-  entries.forEach(({ key }, i) => {
-    manifest.push({ key, offset, length: payload[i].byteLength });
+  entries.forEach(({ key, data, ...extra }, i) => {
+    manifest.push({ ...extra, key, offset, length: payload[i].byteLength });
     offset += payload[i].byteLength;
   });
 
@@ -80,11 +80,13 @@ export function decodeBundle(arrayBuffer) {
 
   const meta = JSON.parse(decoder.decode(new Uint8Array(arrayBuffer, 12, metaLength)));
   const entries = {};
+  const entryMeta = {};
   for (const entry of meta.entries || []) {
     const start = metaEnd + entry.offset;
     const end = start + entry.length;
     if (end > arrayBuffer.byteLength) throw new Error('保存ファイルが壊れています');
     entries[entry.key] = arrayBuffer.slice(start, end);
+    entryMeta[entry.key] = entry;
   }
-  return { ...meta, entries };
+  return { ...meta, entries, entryMeta };
 }

@@ -295,14 +295,167 @@ async function applyStems(vocals, instrumental) {
 
 // ---------------------------------------------------------------- 保存と呼び出し
 
+// 音声の保存形式。WebCodecs が使えるブラウザでは Opus で圧縮する（WAV の約 1/10）。
+function canUseOpus() {
+  return typeof AudioEncoder !== 'undefined' && typeof AudioDecoder !== 'undefined';
+}
+
+/** Opus は 48kHz 前提なので、オフラインレンダリングでリサンプリングする。 */
+async function resampleTo48k(buffer) {
+  if (buffer.sampleRate === 48000) return buffer;
+  const offline = new OfflineAudioContext(
+    buffer.numberOfChannels,
+    Math.ceil(buffer.duration * 48000),
+    48000,
+  );
+  const source = offline.createBufferSource();
+  source.buffer = buffer;
+  source.connect(offline.destination);
+  source.start();
+  return offline.startRendering();
+}
+
+/** AudioBuffer を Opus にエンコードする（20ms フレーム）。 */
+async function encodeOpus(buffer) {
+  const resampled = await resampleTo48k(buffer);
+  const channels = resampled.numberOfChannels;
+  const chunks = [];
+  const packets = [];
+  let encodeError = null;
+
+  const encoder = new AudioEncoder({
+    output: (chunk) => {
+      const bytes = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(bytes);
+      chunks.push(bytes);
+      packets.push(bytes.byteLength);
+    },
+    error: (error) => {
+      encodeError = error;
+    },
+  });
+  encoder.configure({
+    codec: 'opus',
+    sampleRate: 48000,
+    numberOfChannels: channels,
+    bitrate: 128000,
+  });
+
+  const block = 960; // 20ms
+  const channelData = [];
+  for (let c = 0; c < channels; c++) channelData.push(resampled.getChannelData(c));
+  for (let start = 0; start < resampled.length; start += block) {
+    const frames = Math.min(block, resampled.length - start);
+    const interleaved = new Float32Array(frames * channels);
+    for (let c = 0; c < channels; c++) {
+      const channel = channelData[c];
+      for (let i = 0; i < frames; i++) interleaved[i * channels + c] = channel[start + i];
+    }
+    encoder.encode(
+      new AudioData({
+        format: 'f32',
+        sampleRate: 48000,
+        numberOfFrames: frames,
+        numberOfChannels: channels,
+        timestamp: Math.round((start / 48000) * 1e6),
+        data: interleaved,
+      }),
+    );
+  }
+  await encoder.flush();
+  encoder.close();
+  if (encodeError) throw encodeError;
+
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return { codec: 'opus', data: merged.buffer, packets, sampleRate: 48000, channels };
+}
+
+/** Opus のパケット列を AudioBuffer に戻す。 */
+async function decodeOpusEntry(data, meta) {
+  const channels = meta.channels || 1;
+  const sampleRate = meta.sampleRate || 48000;
+  const packets = meta.packets || [];
+  const channelParts = Array.from({ length: channels }, () => []);
+  let total = 0;
+  let decodeError = null;
+
+  const decoder = new AudioDecoder({
+    output: (audioData) => {
+      const count = Math.min(channels, audioData.numberOfChannels);
+      for (let c = 0; c < count; c++) {
+        const part = new Float32Array(audioData.numberOfFrames);
+        audioData.copyTo(part, { planeIndex: c, format: 'f32-planar' });
+        channelParts[c].push(part);
+      }
+      total += audioData.numberOfFrames;
+      audioData.close();
+    },
+    error: (error) => {
+      decodeError = error;
+    },
+  });
+  decoder.configure({ codec: 'opus', sampleRate, numberOfChannels: channels });
+
+  const bytes = new Uint8Array(data);
+  let offset = 0;
+  for (let i = 0; i < packets.length; i++) {
+    decoder.decode(
+      new EncodedAudioChunk({
+        type: 'key',
+        timestamp: Math.round((i * 0.02) * 1e6),
+        data: bytes.subarray(offset, offset + packets[i]),
+      }),
+    );
+    offset += packets[i];
+  }
+  await decoder.flush();
+  decoder.close();
+  if (decodeError) throw decodeError;
+
+  const buffer = app.ctx.createBuffer(channels, total, sampleRate);
+  for (let c = 0; c < channels; c++) {
+    const merged = new Float32Array(total);
+    let at = 0;
+    for (const part of channelParts[c]) {
+      merged.set(part, at);
+      at += part.length;
+    }
+    buffer.copyToChannel(merged, c);
+  }
+  return buffer;
+}
+
+/** バンドル内の音声エントリーを AudioBuffer に戻す（WAV / Opus 両対応）。 */
+async function decodeBundleEntry(bundle, key) {
+  const meta = bundle.entryMeta?.[key];
+  const codec = meta?.codec ?? 'wav';
+  if (codec === 'wav') return app.ctx.decodeAudioData(bundle.entries[key]);
+  if (codec === 'opus') return decodeOpusEntry(bundle.entries[key], meta);
+  throw new Error(`未対応の保存形式です（${codec}）`);
+}
+
 /** 現在の原曲と分離音源から保存用バンドルを組み立てる。 */
 async function buildBundle() {
   const name = el.saveName.value.trim() || app.ref.name.replace(/\.[^.]+$/, '') || '原曲';
-  const entries = [
-    { key: 'mix', data: encodeWav(app.ref.buffer) },
-    { key: 'vocals', data: encodeWav(app.ref.vocalsBuffer) },
-    { key: 'instrumental', data: encodeWav(app.ref.instrumentalBuffer) },
+  const tracks = [
+    ['mix', app.ref.buffer],
+    ['vocals', app.ref.vocalsBuffer],
+    ['instrumental', app.ref.instrumentalBuffer],
   ];
+  const entries = [];
+  for (const [key, buffer] of tracks) {
+    if (canUseOpus()) {
+      entries.push({ key, ...(await encodeOpus(buffer)) });
+    } else {
+      entries.push({ key, codec: 'wav', data: encodeWav(buffer) });
+    }
+  }
   // 動画も読み込み済みなら一緒に保存する
   let videoMime;
   if (app.videoBlob) {
@@ -346,7 +499,7 @@ async function loadBundle(file, array) {
   const name = bundle.name || file.name.replace(/\.[^.]+$/, '');
   if (!bundle.entries.mix) throw new Error('ミックス音源が入っていません');
 
-  const mix = await app.ctx.decodeAudioData(bundle.entries.mix);
+  const mix = await decodeBundleEntry(bundle, 'mix');
   await loadReference({ name, buffer: mix });
   if (!app.ref) return;
 
@@ -361,8 +514,8 @@ async function loadBundle(file, array) {
   }
 
   const [vocals, instrumental] = await Promise.all([
-    app.ctx.decodeAudioData(bundle.entries.vocals),
-    app.ctx.decodeAudioData(bundle.entries.instrumental),
+    decodeBundleEntry(bundle, 'vocals'),
+    decodeBundleEntry(bundle, 'instrumental'),
   ]);
   await applyStems(vocals, instrumental);
 
