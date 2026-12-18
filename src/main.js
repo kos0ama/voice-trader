@@ -117,7 +117,7 @@ const app = {
   harmonySeparating: false,
   separationAvailable: false,
   harmonyAvailable: false,
-  playTrack: 'mix',
+  parts: { lead: true, harmony: true, instrumental: true },
   mixer: { mix: 100, vocals: 100, instrumental: 100, harmony: 100 },
   rangeAuto: true,
   autoLo: 45,
@@ -188,7 +188,6 @@ async function loadReference({ name, buffer }) {
   resetSession();
   app.ref = null;
   app.playPos = 0;
-  app.playTrack = 'mix';
   updateTransport();
   setStatus('原曲の音程を解析しています…');
 
@@ -285,12 +284,12 @@ async function applyStems(vocals, instrumental) {
   app.ref.maxMidi = analysis.maxMidi;
   app.ref.duration = Math.max(app.ref.duration, instrumental.duration);
 
-  app.playTrack = 'instrumental';
   app.playPos = 0;
   resetSession();
-  setMixer('vocals', 0);
+  setMixer('vocals', 100);
   setMixer('instrumental', 100);
-  updateTrackSwitch();
+  setMixer('harmony', 100);
+  updatePartButtons();
   el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${analysis.segments.length} 音符（ボーカル）・カラオケ再生できます`;
   updateTransport();
 }
@@ -525,6 +524,7 @@ async function buildBundle() {
     createdAt: new Date().toISOString(),
     duration: app.ref.duration,
     mixer: { ...app.mixer },
+    parts: { ...app.parts },
     videoMime,
     entries,
   });
@@ -591,11 +591,14 @@ async function loadBundle(file, array) {
   // 保存時のミキサー位置を復元する
   if (bundle.mixer) {
     setMixer('mix', bundle.mixer.mix ?? 100);
-    setMixer('vocals', bundle.mixer.vocals ?? 0);
+    setMixer('vocals', bundle.mixer.vocals ?? 100);
     setMixer('instrumental', bundle.mixer.instrumental ?? 100);
     setMixer('harmony', bundle.mixer.harmony ?? 100);
-    syncPresetFromMixer();
   }
+  if (bundle.parts) {
+    app.parts = { lead: true, harmony: true, instrumental: true, ...bundle.parts };
+  }
+  updatePartButtons();
   setStatus(`「${name}」を読み込みました。カラオケ再生できます。`);
 }
 
@@ -844,7 +847,7 @@ function setMixer(track, value) {
 
   const gain = app.playback?.gains?.[track];
   if (gain && app.ctx) {
-    gain.gain.setTargetAtTime(mixerGain(level), app.ctx.currentTime, 0.02);
+    gain.gain.setTargetAtTime(channelGainValue(track), app.ctx.currentTime, 0.02);
   }
 }
 
@@ -855,36 +858,44 @@ function mixerControls(track) {
   return { input: el.instrumentFader, output: el.instrumentFaderOut };
 }
 
-/** 原曲／カラオケ／ボーカルのプリセットをフェーダーに反映する。 */
-function setMixerPreset(preset) {
-  if (preset === 'instrumental') {
-    setMixer('vocals', 0);
-    setMixer('instrumental', 100);
-  } else if (preset === 'vocals') {
-    setMixer('vocals', 100);
-    setMixer('instrumental', 0);
+/** チャンネルの実際のゲイン（フェーダー値 × ON/OFF）。 */
+function channelGainValue(track) {
+  const part = track === 'vocals' ? 'lead' : track === 'harmony' ? 'harmony' : track === 'instrumental' ? 'instrumental' : null;
+  const on = part ? app.parts[part] : true;
+  return on ? mixerGain(app.mixer[track]) : 0;
+}
+
+/** 原曲／ボーカル／ハモリ／カラオケの ON/OFF。 */
+function togglePart(part) {
+  if (part === 'all') {
+    app.parts = { lead: true, harmony: true, instrumental: true };
   } else {
-    setMixer('vocals', 100);
-    setMixer('instrumental', 100);
+    app.parts[part] = !app.parts[part];
   }
-  app.playTrack = preset;
-  updateTrackSwitch();
+  updatePartButtons();
+
+  for (const track of ['vocals', 'harmony', 'instrumental']) {
+    const gain = app.playback?.gains?.[track];
+    if (gain && app.ctx) {
+      gain.gain.setTargetAtTime(channelGainValue(track), app.ctx.currentTime, 0.02);
+    }
+  }
+
+  const labels = { lead: 'ボーカル', harmony: 'ハモリ', instrumental: 'カラオケ' };
+  setStatus(
+    part === 'all'
+      ? 'すべてのパートを ON にしました。'
+      : `${labels[part]}を ${app.parts[part] ? 'ON' : 'OFF'} にしました。`,
+  );
 }
 
-/** フェーダーの値がプリセットと一致するか見て、切替ボタンの選択状態を合わせる。 */
-function syncPresetFromMixer() {
-  const { vocals, instrumental } = app.mixer;
-  app.playTrack =
-    vocals === 0 && instrumental === 100 ? 'instrumental'
-      : vocals === 100 && instrumental === 0 ? 'vocals'
-        : vocals === 100 && instrumental === 100 ? 'mix'
-          : 'custom';
-  updateTrackSwitch();
-}
-
-function updateTrackSwitch() {
-  for (const button of document.querySelectorAll('.track-btn[data-track]')) {
-    button.classList.toggle('active', button.dataset.track === app.playTrack);
+function updatePartButtons() {
+  const all = app.parts.lead && app.parts.harmony && app.parts.instrumental;
+  for (const button of document.querySelectorAll('.track-btn[data-part]')) {
+    const part = button.dataset.part;
+    const on = part === 'all' ? all : app.parts[part];
+    button.classList.toggle('active', !!on);
+    button.setAttribute('aria-pressed', String(!!on));
   }
 }
 
@@ -949,7 +960,7 @@ async function startPlayback() {
     // 分離済み: 各ステムを同時に再生し、ミキサーのゲインで音量を決める
     const addStem = (track, buffer) => {
       const gain = app.ctx.createGain();
-      gain.gain.value = mixerGain(app.mixer[track]);
+      gain.gain.value = channelGainValue(track);
 
       // ゲイン後の実音量をメーター用に測る
       const analyser = app.ctx.createAnalyser();
@@ -1014,14 +1025,6 @@ function pausePlayback() {
 function togglePlayback() {
   if (app.playing) pausePlayback();
   else startPlayback();
-}
-
-function onTrackSwitch(event) {
-  const button = event.target.closest('button[data-track]');
-  if (!button || !app.ref) return;
-  setMixerPreset(button.dataset.track);
-  const label = { mix: '原曲', instrumental: 'カラオケ（伴奏）', vocals: 'ボーカル' }[button.dataset.track];
-  setStatus(`ミキサーを「${label}」に設定しました。`);
 }
 
 async function seek(t) {
@@ -1539,25 +1542,23 @@ el.cloudRefreshBtn.addEventListener('click', () => {
 });
 el.cloudSaveBtn.addEventListener('click', cloudSave);
 for (const button of document.querySelectorAll('.track-btn')) {
-  button.addEventListener('click', onTrackSwitch);
+  button.addEventListener('click', () => togglePart(button.dataset.part));
 }
 el.mixFader.addEventListener('input', () => {
   setMixer('mix', el.mixFader.value);
 });
 el.vocalFader.addEventListener('input', () => {
   setMixer('vocals', el.vocalFader.value);
-  syncPresetFromMixer();
 });
 el.instrumentFader.addEventListener('input', () => {
   setMixer('instrumental', el.instrumentFader.value);
-  syncPresetFromMixer();
 });
 el.harmonyFader.addEventListener('input', () => {
   setMixer('harmony', el.harmonyFader.value);
 });
 
 // フェーダーの初期値（リセットで戻す）
-const MIXER_DEFAULTS = { mix: 100, vocals: 0, instrumental: 100, harmony: 100 };
+const MIXER_DEFAULTS = { mix: 100, vocals: 100, instrumental: 100, harmony: 100 };
 
 el.resetBtn.addEventListener('click', () => {
   pausePlayback();
@@ -1568,7 +1569,8 @@ el.resetBtn.addEventListener('click', () => {
 
   // すべてのフェーダーを初期値に戻す
   for (const [track, value] of Object.entries(MIXER_DEFAULTS)) setMixer(track, value);
-  syncPresetFromMixer();
+  app.parts = { lead: true, harmony: true, instrumental: true };
+  updatePartButtons();
   for (const [input, value] of [[el.offset, 0], [el.sensitivity, 55]]) {
     input.value = String(value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1672,6 +1674,7 @@ el.cloudToken.value = app.cloudToken;
 
 // サーバー側の音源分離が使えるか確認する
 checkSeparation();
+updatePartButtons();
 
 updateTransport();
 applyRange();

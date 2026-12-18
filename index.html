@@ -108,15 +108,15 @@
             <div class="meter" aria-hidden="true"></div>
           </div>
           <div class="channel-meta"><span>原曲</span><output id="mixFaderOut" for="mixFader">0 dB</output></div>
-          <button class="track-btn active" type="button" data-track="mix">原曲</button>
+          <button class="track-btn active" type="button" data-part="all">原曲</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
-            <input id="vocalFader" class="fader" type="range" min="0" max="150" value="0" orient="vertical" aria-label="ボーカルの音量" disabled>
+            <input id="vocalFader" class="fader" type="range" min="0" max="150" value="100" orient="vertical" aria-label="ボーカルの音量" disabled>
             <div class="meter" aria-hidden="true"></div>
           </div>
-          <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">-∞ dB</output></div>
-          <button class="track-btn" type="button" data-track="vocals">ボーカル</button>
+          <div class="channel-meta"><span>ボーカル</span><output id="vocalFaderOut" for="vocalFader">0 dB</output></div>
+          <button class="track-btn active" type="button" data-part="lead">ボーカル</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
@@ -124,7 +124,7 @@
             <div class="meter" aria-hidden="true"></div>
           </div>
           <div class="channel-meta"><span>伴奏</span><output id="instrumentFaderOut" for="instrumentFader">0 dB</output></div>
-          <button class="track-btn" type="button" data-track="instrumental">カラオケ</button>
+          <button class="track-btn active" type="button" data-part="instrumental">カラオケ</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
@@ -132,6 +132,7 @@
             <div class="meter" aria-hidden="true"></div>
           </div>
           <div class="channel-meta"><span>ハモリ</span><output id="harmonyFaderOut" for="harmonyFader">0 dB</output></div>
+          <button class="track-btn active" type="button" data-part="harmony">ハモリ</button>
         </div>
         <div class="channel">
           <div class="channel-strip">
