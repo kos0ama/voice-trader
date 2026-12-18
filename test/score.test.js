@@ -5,6 +5,7 @@ import {
   judgeForCents,
   ScoreTracker,
   PERFECT_CENTS,
+  GREAT_CENTS,
   GOOD_CENTS,
 } from '../src/lib/score.js';
 
@@ -19,7 +20,9 @@ test('一致度はセント差に対して線形に下がる', () => {
 test('判定のしきい値', () => {
   assert.equal(judgeForCents(0), 'perfect');
   assert.equal(judgeForCents(PERFECT_CENTS), 'perfect');
-  assert.equal(judgeForCents(PERFECT_CENTS + 1), 'good');
+  assert.equal(judgeForCents(PERFECT_CENTS + 1), 'great');
+  assert.equal(judgeForCents(GREAT_CENTS), 'great');
+  assert.equal(judgeForCents(GREAT_CENTS + 1), 'good');
   assert.equal(judgeForCents(GOOD_CENTS), 'good');
   assert.equal(judgeForCents(GOOD_CENTS + 1), 'bad');
   assert.equal(judgeForCents(-120), 'bad');

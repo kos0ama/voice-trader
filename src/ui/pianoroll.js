@@ -2,7 +2,7 @@
 // 縦軸 = 音名、横軸 = 時間。原曲の基準線と、歌った音程の線を重ねる。
 
 import { hzToMidi, midiToNoteName } from '../lib/notes.js';
-import { PERFECT_CENTS, GOOD_CENTS } from '../lib/score.js';
+import { PERFECT_CENTS, GREAT_CENTS, GOOD_CENTS } from '../lib/score.js';
 
 const GUTTER = 46;
 const TOP_PAD = 8;
@@ -12,6 +12,7 @@ const COLORS = {
   ref: 'rgba(152, 174, 202, 0.82)',
   refHalo: 'rgba(130, 175, 220, 0.09)',
   liveIn: '#46e8ac',
+  liveGreat: '#a3e635',
   liveNear: '#ffd166',
   liveOff: '#ff7b72',
   liveFree: '#4fd9d2',
@@ -121,9 +122,39 @@ export class PianoRoll {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
     this.drawGrid();
+    this.drawInputMeter(view);
     if (view.showReference && view.refFrames?.length) this.drawReference(view);
     this.drawLive(view);
     this.drawPlayhead(view);
+  }
+
+  /** マイク入力レベルの履歴を下端に描く（時間に沿って流れる）。 */
+  drawInputMeter(view) {
+    const frames = view.liveFrames;
+    if (!frames.length) return;
+    const g = this.ctx;
+    const t0 = view.t0;
+    const t1 = view.t0 + view.windowSec;
+    const base = this.h - 2;
+    const maxH = Math.min(26, Math.max(12, this.h * 0.08));
+
+    let start = frames.length;
+    while (start > 0 && frames[start - 1].t >= t0) start--;
+
+    for (let i = start; i < frames.length; i++) {
+      const f = frames[i];
+      if (f.t > t1) break;
+      if (!f.rms) continue;
+      const db = 20 * Math.log10(f.rms);
+      const level = Math.max(0, Math.min(1, (db + 48) / 48));
+      const height = level * maxH;
+      if (height < 1) continue;
+      const x = this.xForT(f.t, view);
+      if (x < GUTTER || x > this.w) continue;
+      const hue = 165 - level * 165; // 緑 → 黄 → 赤
+      g.fillStyle = `hsla(${hue}, 85%, 60%, 0.6)`;
+      g.fillRect(x, base - height, 1.5, height);
+    }
   }
 
   drawGrid() {
@@ -190,6 +221,7 @@ export class PianoRoll {
     if (view.mode !== 'practice' || frame.cents == null) return COLORS.liveFree;
     const abs = Math.abs(frame.cents);
     if (abs <= PERFECT_CENTS) return COLORS.liveIn;
+    if (abs <= GREAT_CENTS) return COLORS.liveGreat;
     if (abs <= GOOD_CENTS) return COLORS.liveNear;
     return COLORS.liveOff;
   }

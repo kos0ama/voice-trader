@@ -31,6 +31,7 @@ const el = {
   noteValue: $('noteValue'),
   rollJudge: $('rollJudge'),
   pitchOffsetBadge: $('pitchOffsetBadge'),
+  toneBadge: $('toneBadge'),
   rollBadge: $('rollBadge'),
   roll: $('roll'),
   timeLabel: $('timeLabel'),
@@ -1323,6 +1324,12 @@ function updateHud(now) {
   } else {
     el.pitchOffsetBadge.classList.add('hidden');
   }
+
+  // ハイトーン（原曲の最高音以上で歌っている）
+  const highTone = practice && fresh && app.ref
+    && Math.round(hzToMidi(latest.hz)) >= Math.round(app.ref.maxMidi);
+  el.toneBadge.textContent = highTone ? 'ハイトーン' : '';
+  el.toneBadge.classList.toggle('hidden', !highTone);
 
   // バッジ（Moving / ビブラート安定 / 音程ジャンプ的中）
   let badge = null;
