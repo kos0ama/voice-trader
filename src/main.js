@@ -435,6 +435,7 @@ async function decodeOpusEntry(data, meta) {
 
 /** バンドル内の音声エントリーを AudioBuffer に戻す（WAV / Opus 両対応）。 */
 async function decodeBundleEntry(bundle, key) {
+  if (!app.ctx) await ensureCtx();
   const meta = bundle.entryMeta?.[key];
   const codec = meta?.codec ?? 'wav';
   if (codec === 'wav') return app.ctx.decodeAudioData(bundle.entries[key]);
