@@ -14,7 +14,7 @@ const PREFIX = 'projects/';
 function corsHeaders() {
   return {
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'access-control-allow-headers': 'content-type, x-auth-token',
     'access-control-max-age': '86400',
   };
@@ -25,6 +25,52 @@ function json(data, status = 200) {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...corsHeaders() },
   });
+}
+
+// R2 のマルチパートアップロード。
+//   POST   /api/projects/<name>/multipart            : 開始 → { uploadId }
+//   PUT    /api/projects/<name>/multipart/<part>     : パート送信 → { partNumber, etag }
+//   POST   /api/projects/<name>/multipart/complete   : 完了（body: { parts })
+//   DELETE /api/projects/<name>/multipart/abort      : 中断
+async function handleMultipart(request, url, path, env) {
+  const uploadId = url.searchParams.get('uploadId');
+
+  const create = path.match(/^\/api\/projects\/(.+)\/multipart$/);
+  if (create && request.method === 'POST') {
+    const key = PREFIX + create[1].replace(/[\\/:*?"<>|]/g, '_');
+    const upload = await env.PROJECTS.createMultipartUpload(key);
+    return json({ uploadId: upload.uploadId, key: upload.key });
+  }
+
+  const part = path.match(/^\/api\/projects\/(.+)\/multipart\/(\d+)$/);
+  if (part && request.method === 'PUT') {
+    if (!uploadId) return json({ error: 'uploadId が必要です' }, 400);
+    const key = PREFIX + part[1].replace(/[\\/:*?"<>|]/g, '_');
+    const upload = env.PROJECTS.resumeMultipartUpload(key, uploadId);
+    const uploaded = await upload.uploadPart(Number(part[2]), request.body);
+    return json(uploaded);
+  }
+
+  const complete = path.match(/^\/api\/projects\/(.+)\/multipart\/complete$/);
+  if (complete && request.method === 'POST') {
+    if (!uploadId) return json({ error: 'uploadId が必要です' }, 400);
+    const key = PREFIX + complete[1].replace(/[\\/:*?"<>|]/g, '_');
+    const upload = env.PROJECTS.resumeMultipartUpload(key, uploadId);
+    const { parts } = await request.json();
+    const object = await upload.complete(parts ?? []);
+    return json({ key: object.key, saved: true });
+  }
+
+  const abort = path.match(/^\/api\/projects\/(.+)\/multipart\/abort$/);
+  if (abort && request.method === 'DELETE') {
+    if (!uploadId) return json({ error: 'uploadId が必要です' }, 400);
+    const key = PREFIX + abort[1].replace(/[\\/:*?"<>|]/g, '_');
+    const upload = env.PROJECTS.resumeMultipartUpload(key, uploadId);
+    await upload.abort();
+    return json({ aborted: true });
+  }
+
+  return null;
 }
 
 export default {
@@ -55,6 +101,10 @@ export default {
           .sort((a, b) => (b.uploaded ?? '').localeCompare(a.uploaded ?? ''));
         return json({ projects });
       }
+
+      // 分割アップロード（1 リクエストの上限を超えるファイル用）
+      const multipart = await handleMultipart(request, url, path, env);
+      if (multipart) return multipart;
 
       const match = path.match(/^\/api\/projects\/(.+)$/);
       if (match) {

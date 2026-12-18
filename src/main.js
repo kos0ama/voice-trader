@@ -475,16 +475,51 @@ function renderCloudList() {
   }
 }
 
+// Worker のリクエストサイズ上限（100MB）を避けるため、大きいファイルは分割して送る
+const CLOUD_MAX_PART = 8 * 1024 * 1024;
+
+async function cloudUpload(name, data) {
+  const path = `/api/projects/${encodeURIComponent(`${name}.vtvoice`)}`;
+  if (data.byteLength <= CLOUD_MAX_PART) {
+    await cloudRequest(path, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: data,
+    });
+    return;
+  }
+
+  const start = await (await cloudRequest(`${path}/multipart`, { method: 'POST' })).json();
+  const uploadId = encodeURIComponent(start.uploadId);
+  const total = Math.ceil(data.byteLength / CLOUD_MAX_PART);
+  const parts = [];
+  try {
+    for (let i = 0; i < total; i++) {
+      setStatus(`クラウドに保存しています… ${i + 1}/${total}`);
+      const response = await cloudRequest(`${path}/multipart/${i + 1}?uploadId=${uploadId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: data.slice(i * CLOUD_MAX_PART, (i + 1) * CLOUD_MAX_PART),
+      });
+      parts.push(await response.json());
+    }
+    await cloudRequest(`${path}/multipart/complete?uploadId=${uploadId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ parts }),
+    });
+  } catch (error) {
+    await cloudRequest(`${path}/multipart/abort?uploadId=${uploadId}`, { method: 'DELETE' }).catch(() => {});
+    throw error;
+  }
+}
+
 async function cloudSave() {
   if (!app.ref?.instrumentalBuffer) return;
   try {
     const { name, data } = await buildBundle();
     setStatus(`「${name}」をクラウドに保存しています…（${(data.byteLength / 1048576).toFixed(1)} MB）`);
-    await cloudRequest(`/api/projects/${encodeURIComponent(`${name}.vtvoice`)}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/octet-stream' },
-      body: data,
-    });
+    await cloudUpload(name, data);
     setStatus(`「${name}」をクラウドに保存しました。`);
     await cloudRefresh();
   } catch (error) {

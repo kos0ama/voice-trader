@@ -181,6 +181,7 @@ npx wrangler deploy
 **注意点**
 
 - 合言葉は端末の localStorage に保存されます。Worker の URL を知っていても、合言葉がなければ読み書きできません
+- 大きなファイルは自動で分割アップロードされます（1リクエスト 100MB の Workers 上限に対応）
 - R2 の無料枠は 10GB まで（1曲あたり数十 MB なので数十曲保存できます）
 - ローカルで試す場合は `cd worker` で `npx wrangler dev` を起動し、URL に `http://localhost:8787`、合言葉に `worker/.dev.vars` の値を入力します
 
