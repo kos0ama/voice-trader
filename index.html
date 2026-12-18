@@ -24,7 +24,10 @@
       <span class="brand-name">Voice<span>Trader</span></span>
     </div>
     <div class="top-actions">
-      <button id="demoBtn" class="btn ghost small" type="button">デモを再生</button>
+      <div class="mode-tabs" role="tablist" aria-label="モード">
+        <button id="modePractice" class="tab active" data-mode="practice" type="button" role="tab" aria-selected="true">練習</button>
+        <button id="modeFree" class="tab" data-mode="free" type="button" role="tab" aria-selected="false">リアルタイム</button>
+      </div>
     </div>
   </header>
 
@@ -33,10 +36,6 @@
       <div class="track-copy">
         <h1 id="trackTitle" class="track-title">原曲を読み込んでください</h1>
         <p id="trackSub" class="track-sub">音声ファイルを読み込むと、原曲の音程を解析して基準線を表示します。</p>
-      </div>
-      <div class="mode-tabs" role="tablist" aria-label="モード">
-        <button id="modePractice" class="tab active" data-mode="practice" type="button" role="tab" aria-selected="true">練習</button>
-        <button id="modeFree" class="tab" data-mode="free" type="button" role="tab" aria-selected="false">リアルタイム</button>
       </div>
     </section>
 
@@ -132,7 +131,7 @@
             <input id="offset" class="fader" type="range" min="-500" max="500" step="10" value="0" orient="vertical" aria-label="音ズレ補正">
             <div class="meter" aria-hidden="true"></div>
           </div>
-          <div class="channel-meta"><span>音ズレ補正</span><output id="offsetOut" for="offset">0 ms</output></div>
+          <div class="channel-meta"><span>ズレ補正</span><output id="offsetOut" for="offset">0 ms</output></div>
         </div>
         <div class="channel">
           <div class="channel-strip">

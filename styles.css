@@ -840,8 +840,8 @@ input[type="range"]:not(.fader):not(.seek) {
   .track-row { align-items: stretch; gap: 10px; }
   .track-title { font-size: 16px; max-width: 100%; }
   .track-sub { font-size: 11px; }
-  .mode-tabs { width: 100%; }
-  .tab { flex: 1; min-height: 40px; }
+  .mode-tabs { width: auto; }
+  .tab { min-height: 40px; }
   .btn.small { min-height: 40px; padding: 9px 16px; }
   .judge-card { gap: 10px; }
   .judge-row { flex-wrap: wrap; gap: 6px 14px; }

@@ -15,7 +15,6 @@ import { ScoreTracker, judgeForCents, JUDGE_LABELS } from './lib/score.js';
 import { analyzeBuffer, segmentNotes, frameAt, segmentAt } from './audio/reference.js';
 import { startMic } from './audio/mic.js';
 import { PianoRoll } from './ui/pianoroll.js';
-import { synthesizeDemoMelody, DEMO_TITLE } from './lib/demo.js';
 import { encodeWav } from './lib/wav.js';
 import { isBundle, encodeBundle, decodeBundle, BUNDLE_EXTENSION } from './lib/bundle.js';
 import { fitRange, rangeFromCenterSpan, expandRange } from './lib/range.js';
@@ -44,7 +43,6 @@ const el = {
   stopBtn: $('stopBtn'),
   seek: $('seek'),
   resetBtn: $('resetBtn'),
-  demoBtn: $('demoBtn'),
   separateBtn: $('separateBtn'),
   mixFader: $('mixFader'),
   mixFaderOut: $('mixFaderOut'),
@@ -98,7 +96,6 @@ const app = {
   ctx: null,
   mic: null,
   micRunning: false,
-  demo: false,
   mode: 'practice',
   ref: null,
   playing: false,
@@ -129,7 +126,6 @@ const app = {
   jumpBadgeUntil: 0,
   micStartCtx: 0,
   lastFreeT: 0,
-  lastDemoAt: -1,
   frameDt: 0.0116,
   videoUrl: null,
   videoBlob: null,
@@ -184,7 +180,6 @@ async function analyzeReference(buffer) {
 
 async function loadReference({ name, buffer }) {
   pausePlayback();
-  stopDemo();
   resetSession();
   app.ref = null;
   app.playPos = 0;
@@ -919,7 +914,6 @@ async function startPlayback() {
   };
   app.playback = { sources, gains, analysers, leader, startedAt: startAt, offset };
   app.playing = true;
-  app.lastDemoAt = -1;
   updateTransport();
 }
 
@@ -1132,61 +1126,6 @@ function ingestFrame(frame) {
   if (app.liveFrames.length > 6000) {
     app.liveFrames.splice(0, app.liveFrames.length - 6000);
   }
-}
-
-// -------------------------------------------------------------------------- デモ
-
-function stopDemo() {
-  app.demo = false;
-  el.demoBtn.textContent = 'デモを再生';
-  el.demoBtn.classList.remove('active');
-}
-
-async function toggleDemo() {
-  await ensureCtx();
-  if (app.demo) {
-    stopDemo();
-    pausePlayback();
-    return;
-  }
-  if (app.micRunning) stopMic();
-
-  const { data } = synthesizeDemoMelody(app.ctx.sampleRate);
-  const buffer = app.ctx.createBuffer(1, data.length, app.ctx.sampleRate);
-  buffer.copyToChannel(data, 0);
-
-  await loadReference({ name: DEMO_TITLE, buffer });
-  if (!app.ref) return;
-  app.demo = true;
-  el.demoBtn.textContent = 'デモ停止';
-  el.demoBtn.classList.add('active');
-  app.playPos = 0;
-  resetSession();
-  await startPlayback();
-}
-
-function demoTick() {
-  if (!app.demo || !app.playing || !app.ref) return;
-  const t = refTimeNow();
-  if (t - app.lastDemoAt < 0.03) return;
-  app.lastDemoAt = t;
-
-  const refFrame = frameAt(app.ref, t);
-  if (!refFrame?.hz) return;
-
-  // ビブラート + ゆっくりした揺れ + ときどき外す、を合成
-  const vibrato = 25 * Math.sin(2 * Math.PI * 5.4 * t) * Math.min(1, (t % 4) / 0.8);
-  const drift = 6 * Math.sin(2 * Math.PI * 0.35 * t);
-  const miss = Math.floor(t / 2.7) % 7 === 6 ? 90 : 0;
-  const cents = vibrato + drift + miss;
-
-  ingestFrame({
-    t,
-    hz: refFrame.hz * Math.pow(2, cents / 1200),
-    clarity: 0.92,
-    rms: 0.06,
-    dt: 0.03,
-  });
 }
 
 // ---------------------------------------------------------------------- 表示更新
@@ -1409,7 +1348,6 @@ function syncSeek() {
 
 function loop() {
   const now = app.mode === 'practice' ? refTimeNow() : freeTimeNow();
-  demoTick();
   syncVideo();
   syncSeek();
   updateLiveMeters();
@@ -1493,7 +1431,6 @@ el.seek.addEventListener('input', () => {
   el.timeLabel.textContent = `${formatTime(Number(el.seek.value))} / ${formatTime(app.ref.duration)}`;
 });
 el.seek.addEventListener('change', () => { seek(Number(el.seek.value)); });
-el.demoBtn.addEventListener('click', toggleDemo);
 el.separateBtn.addEventListener('click', separateVocals);
 el.saveBtn.addEventListener('click', () => {
   saveBundle().catch((error) => {
@@ -1532,14 +1469,29 @@ el.instrumentFader.addEventListener('input', () => {
   syncPresetFromMixer();
 });
 
+// フェーダーの初期値（リセットで戻す）
+const MIXER_DEFAULTS = { mix: 100, vocals: 0, instrumental: 100 };
+
 el.resetBtn.addEventListener('click', () => {
   pausePlayback();
   resetSession();
   app.playPos = 0;
   app.lastFreeT = 0;
   if (el.video.src) el.video.currentTime = 0;
-  stopDemo();
-  setStatus('リセットしました。');
+
+  // すべてのフェーダーを初期値に戻す
+  for (const [track, value] of Object.entries(MIXER_DEFAULTS)) setMixer(track, value);
+  syncPresetFromMixer();
+  for (const [input, value] of [[el.offset, 0], [el.sensitivity, 55]]) {
+    input.value = String(value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  app.rangeAuto = true;
+  el.autoRangeBtn.classList.add('active');
+  el.autoRangeBtn.setAttribute('aria-pressed', 'true');
+  applyRange();
+
+  setStatus('すべてのフェーダーを初期値に戻しました。');
 });
 
 el.modePractice.addEventListener('click', () => switchMode('practice'));
