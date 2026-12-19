@@ -48,22 +48,34 @@ uv pip install --python .venv-demucs\Scripts\python.exe demucs numpy
 
 ### ハモリ分離（任意・Mel-Band RoFormer）
 
-ボーカルを **リード** と **ハモリ（バッキング）** に分けます。
+ボーカルを **リード** と **ハモリ（バッキング）** に分けます。2段構成で処理します:
+
+1. Mel-Band RoFormer でミックスからボーカルを抽出
+2. KARA2（UVR のカラオケモデル）でボーカルをリード／ハモリに分割
 
 ```powershell
-# モデル（約 464MB）を models\mel-band-roformer に置く
+# 1段目のモデル（約 464MB）を models\mel-band-roformer に置く
 New-Item -ItemType Directory -Force models\mel-band-roformer
 Invoke-WebRequest "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student/resolve/main/config.yaml" -OutFile models\mel-band-roformer\config.yaml
 Invoke-WebRequest "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student/resolve/main/model.safetensors" -OutFile models\mel-band-roformer\model.safetensors
 
+# 2段目のモデル（約 53MB）を models\kara2 に置く（任意。無い場合は1段目のみ）
+New-Item -ItemType Directory -Force models\kara2
+Invoke-WebRequest "https://huggingface.co/musetric/uvr-mdxnet-kara2-onnx/resolve/main/kara2.onnx" -OutFile models\kara2\kara2.onnx
+
 # 追加の依存（Demucs の venv に）
-uv pip install --python .venv-demucs\Scripts\python.exe librosa rotary_embedding_torch
+uv pip install --python .venv-demucs\Scripts\python.exe librosa rotary_embedding_torch onnxruntime
 ```
 
-- モデル: [musetric/mel-band-roformer-duality-kara2-student](https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student)（重みは Apache-2.0、推論コードは MIT で `tools/vendor/` に同梱）
-- 44.1kHz ステレオを 11 秒ずつ処理します。CPU で 70 秒の音源に約 1 分かかりました
+- モデル: [mel-band-roformer-duality-kara2-student](https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student)（Apache-2.0）＋ [uvr-mdxnet-kara2-onnx](https://huggingface.co/musetric/uvr-mdxnet-kara2-onnx)（MIT）。推論コードは MIT で `tools/vendor/` に同梱
+- 44.1kHz ステレオを 11 秒ずつ処理します。CPU で 1 曲あたり数分かかります
 - `models/` は git 対象外です
 - API: `POST /api/harmony`（WAV を送ると `lead` / `backing` の URL を返す）、`GET /api/harmony/<id>/<lead|backing>.wav`
+- 2段目を使わない場合: `$env:HARMONY_SPLIT='roformer'` で起動
+
+### 外部ツールで分離した音源を使う
+
+[Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) や [MVSep](https://mvsep.com) で「リード／バッキング」に分けた WAV は、アプリの **リード WAV / ハモリ WAV** から読み込めます（`tools/kara2.py` を単体で使うこともできます）。
 
 ### スマホで使う
 

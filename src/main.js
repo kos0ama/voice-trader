@@ -56,6 +56,8 @@ const el = {
   harmonyLegend: $('harmonyLegend'),
   refFile: $('refFile'),
   videoFile: $('videoFile'),
+  leadFile: $('leadFile'),
+  backingFile: $('backingFile'),
   saveName: $('saveName'),
   saveBtn: $('saveBtn'),
   apiBase: $('apiBase'),
@@ -136,6 +138,8 @@ const app = {
   frameDt: 0.0116,
   videoUrl: null,
   videoBlob: null,
+  importLead: null,
+  importBacking: null,
 };
 
 const roll = new PianoRoll(el.roll, { onSeek: seek });
@@ -322,6 +326,40 @@ async function applyHarmonyGuides(lead, backing) {
   el.trackSub.textContent = `${formatTime(app.ref.duration)} ・ ${leadAnalysis.segments.length} 音符（リード）＋ハモリのガイド`;
 }
 
+/** リード／ハモリのバッファーをガイドごと反映する（外部ファイルの読み込みにも使う）。 */
+async function applyHarmonyBuffers(lead, backing) {
+  pausePlayback();
+  app.ref.leadBuffer = lead;
+  app.ref.backingBuffer = backing;
+  setMixer('harmony', app.mixer.harmony);
+  await applyHarmonyGuides(lead, backing);
+  updateTransport();
+}
+
+/** UVR など外部ツールで分離したリード／ハモリの WAV を読み込む。 */
+async function loadHarmonyFile(input, part) {
+  const file = input.files?.[0];
+  if (!file || !app.ref) return;
+  try {
+    await ensureCtx();
+    const buffer = await app.ctx.decodeAudioData(await file.arrayBuffer());
+    if (part === 'lead') app.importLead = buffer;
+    else app.importBacking = buffer;
+
+    const lead = app.importLead ?? app.ref.leadBuffer;
+    const backing = app.importBacking ?? app.ref.backingBuffer;
+    if (!lead || !backing) {
+      setStatus('リードとハモリの両方の WAV を選んでください。');
+      return;
+    }
+    await applyHarmonyBuffers(lead, backing);
+    setStatus('外部で分離したリード／ハモリを読み込みました。');
+  } catch (error) {
+    console.error(error);
+    setStatus(`音源を読み込めませんでした: ${error.message}`, 'error');
+  }
+}
+
 async function separateHarmony() {
   if (!app.ref || app.harmonySeparating || !app.harmonyAvailable) return;
   app.harmonySeparating = true;
@@ -360,10 +398,7 @@ async function separateHarmony() {
     ]);
 
     pausePlayback();
-    app.ref.leadBuffer = lead;
-    app.ref.backingBuffer = backing;
-    setMixer('harmony', app.mixer.harmony);
-    await applyHarmonyGuides(lead, backing);
+    await applyHarmonyBuffers(lead, backing);
     setStatus('ハモリ分離が完了しました。ミキサーの「ハモリ」フェーダーで音量を調整できます。');
   } catch (error) {
     console.error(error);
@@ -1553,6 +1588,8 @@ el.videoFile.addEventListener('change', () => {
   const file = el.videoFile.files?.[0];
   if (file) loadVideoFile(file);
 });
+el.leadFile.addEventListener('change', () => loadHarmonyFile(el.leadFile, 'lead'));
+el.backingFile.addEventListener('change', () => loadHarmonyFile(el.backingFile, 'backing'));
 
 el.micBtn.addEventListener('click', toggleMic);
 el.playBtn.addEventListener('click', togglePlayback);

@@ -71,6 +71,8 @@ def main() -> None:
     if len(sys.argv) != 4:
         raise SystemExit('usage: harmony.py <input.wav> <lead.wav> <backing.wav>')
     input_path, lead_path, backing_path = map(Path, sys.argv[1:])
+    lead_path.parent.mkdir(parents=True, exist_ok=True)
+    backing_path.parent.mkdir(parents=True, exist_ok=True)
 
     audio, sample_rate = sf.read(input_path, always_2d=True, dtype='float32')
     if sample_rate != SAMPLE_RATE:
@@ -82,6 +84,19 @@ def main() -> None:
 
     model = load_model()
     lead, backing = separate_into(model, audio)
+
+    # 2段目: KARA2（カラオケモデル）でボーカルをリード／ハモリに分け直す。
+    # モデルが無い場合や HARMONY_SPLIT=roformer のときは 1 段目の結果をそのまま使う。
+    kara2_path = Path(os.environ.get('KARA2_MODEL_DIR', ROOT / 'models' / 'kara2')) / 'kara2.onnx'
+    if os.environ.get('HARMONY_SPLIT', 'kara2') != 'roformer' and kara2_path.exists():
+        sys.path.insert(0, str(ROOT / 'tools'))
+        from kara2 import split_vocals
+
+        vocals = (lead + backing).T
+        backing2, lead2 = split_vocals(vocals)
+        backing = backing2.T
+        lead = lead2.T
+        print('kara2 split applied', flush=True)
 
     sf.write(lead_path, lead.T, SAMPLE_RATE)
     sf.write(backing_path, backing.T, SAMPLE_RATE)
