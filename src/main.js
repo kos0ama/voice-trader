@@ -5,7 +5,6 @@
 
 import {
   hzToMidi,
-  midiToHz,
   midiToNoteName,
   centsBetween,
   centsOffPitch,
@@ -78,6 +77,12 @@ const el = {
   rangeSpan: $('rangeSpan'),
   rangeSpanOut: $('rangeSpanOut'),
   autoRangeBtn: $('autoRangeBtn'),
+  youtubePanel: $('youtubePanel'),
+  youtubeUrl: $('youtubeUrl'),
+  youtubeLoadBtn: $('youtubeLoadBtn'),
+  youtubeCloseBtn: $('youtubeCloseBtn'),
+  youtubeEmbed: $('youtubeEmbed'),
+  youtubeFrame: $('youtubeFrame'),
   rangeLabel: $('rangeLabel'),
   status: $('status'),
   modePractice: $('modePractice'),
@@ -1006,6 +1011,7 @@ function switchMode(mode) {
   if (app.ctx) app.micStartCtx = app.ctx.currentTime;
   el.modePractice.classList.toggle('active', mode === 'practice');
   el.modeFree.classList.toggle('active', mode === 'free');
+  el.youtubePanel.classList.toggle('hidden', mode !== 'free');
   if (mode === 'free') {
     el.trackSub.textContent = 'マイクの音程をリアルタイムに表示します。';
   } else if (app.ref) {
@@ -1309,20 +1315,6 @@ function lastVoicedFrame() {
   return null;
 }
 
-function medianNote() {
-  const now = freeTimeNow();
-  const midis = [];
-  for (let i = app.liveFrames.length - 1; i >= 0; i--) {
-    const f = app.liveFrames[i];
-    if (f.t < now - 10) break;
-    if (f.hz) midis.push(hzToMidi(f.hz));
-  }
-  if (midis.length < 2) return null;
-  midis.sort((a, b) => a - b);
-  const midi = midis[midis.length >> 1];
-  return { midi, hz: midiToHz(midi) };
-}
-
 // ------------------------------------------------------------------ 表示音域
 
 /** 原曲（または現在の状態）に合わせて自動音域をリセットする。 */
@@ -1362,6 +1354,21 @@ function applyRange() {
   refreshMeter(el.rangeSpan);
 }
 
+/** 直近2秒の音程の安定度（0〜100）。 */
+function stabilityScore() {
+  const now = freeTimeNow();
+  const cents = [];
+  for (let i = app.liveFrames.length - 1; i >= 0; i--) {
+    const frame = app.liveFrames[i];
+    if (frame.t < now - 2) break;
+    if (frame.hz) cents.push(centsOffPitch(frame.hz));
+  }
+  if (cents.length < 8) return null;
+  const mean = cents.reduce((sum, v) => sum + v, 0) / cents.length;
+  const sd = Math.sqrt(cents.reduce((sum, v) => sum + (v - mean) ** 2, 0) / cents.length);
+  return Math.max(0, Math.min(100, 100 - sd));
+}
+
 /** 直近の音程が半音以上動いているか（Moving 表示用）。 */
 function isMoving(now) {
   const recent = [];
@@ -1387,10 +1394,10 @@ function updateHud(now) {
     el.scoreValue.textContent = score == null ? '--' : score.toFixed(1);
     el.scoreSuffix.textContent = '/100';
   } else {
-    const med = medianNote();
-    el.scoreLabel.textContent = '中央値';
-    el.scoreValue.textContent = med ? midiToNoteName(med.midi) : '--';
-    el.scoreSuffix.textContent = med ? `${med.hz.toFixed(1)} Hz` : '';
+    const stability = stabilityScore();
+    el.scoreLabel.textContent = '音程安定スコア';
+    el.scoreValue.textContent = stability == null ? '--' : stability.toFixed(0);
+    el.scoreSuffix.textContent = stability == null ? '' : '点';
   }
 
   const latest = lastVoicedFrame();
@@ -1547,6 +1554,47 @@ function loadVideoFile(file) {
   setStatus('動画を読み込みました。原曲の再生に合わせて映像も同期します。');
 }
 
+// ---------------------------------------------------------------------- YouTube
+
+/** YouTube の URL（または動画 ID）から動画 ID を取り出す。 */
+function parseYouTubeId(input) {
+  const text = String(input || '').trim();
+  if (!text) return null;
+  if (/^[\w-]{11}$/.test(text)) return text;
+  try {
+    const url = new URL(text);
+    if (url.hostname === 'youtu.be') return url.pathname.slice(1, 12) || null;
+    if (url.hostname.endsWith('youtube.com') || url.hostname.endsWith('youtube-nocookie.com')) {
+      const id = url.searchParams.get('v');
+      if (id) return id;
+      const match = url.pathname.match(/\/(?:embed|shorts|live)\/([\w-]{11})/);
+      if (match) return match[1];
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function loadYouTube() {
+  const id = parseYouTubeId(el.youtubeUrl.value);
+  if (!id) {
+    setStatus('YouTube の URL を確認してください。', 'error');
+    return;
+  }
+  el.youtubeFrame.src = `https://www.youtube.com/embed/${id}?rel=0`;
+  el.youtubeEmbed.classList.remove('hidden');
+  el.youtubeCloseBtn.classList.remove('hidden');
+  setStatus('YouTube 伴奏を読み込みました。プレイヤーの再生ボタンで開始してください。');
+}
+
+function clearYouTube() {
+  el.youtubeFrame.src = '';
+  el.youtubeEmbed.classList.add('hidden');
+  el.youtubeCloseBtn.classList.add('hidden');
+  el.youtubeUrl.value = '';
+}
+
 // ------------------------------------------------------------------------ イベント
 
 el.refFile.addEventListener('change', async () => {
@@ -1590,6 +1638,11 @@ el.videoFile.addEventListener('change', () => {
 });
 el.leadFile.addEventListener('change', () => loadHarmonyFile(el.leadFile, 'lead'));
 el.backingFile.addEventListener('change', () => loadHarmonyFile(el.backingFile, 'backing'));
+el.youtubeLoadBtn.addEventListener('click', loadYouTube);
+el.youtubeUrl.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') loadYouTube();
+});
+el.youtubeCloseBtn.addEventListener('click', clearYouTube);
 
 el.micBtn.addEventListener('click', toggleMic);
 el.playBtn.addEventListener('click', togglePlayback);

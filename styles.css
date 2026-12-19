@@ -624,6 +624,29 @@ input[type="range"]:disabled {
   color: var(--muted);
 }
 
+/* YouTube 伴奏（リアルモード） */
+.youtube-panel { padding: 12px; }
+
+.youtube-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 2px 10px;
+}
+
+.youtube-embed { margin-top: 10px; }
+
+.youtube-embed iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px;
+  background: #000;
+}
+
 /* クラウド保存パネル */
 .cloud-panel { padding: 12px; }
 
