@@ -157,12 +157,15 @@ body {
   padding: 14px 16px;
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  min-height: 92px;
 }
 
 .card-label {
   font-size: 11px;
   letter-spacing: 0.09em;
   color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .score-line {
@@ -187,20 +190,27 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
 }
 
+/* 行の高さを固定し、文字が変わっても箱の大きさが変わらないようにする */
 .judge-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
+  height: 22px;
+  flex-wrap: nowrap;
 }
 
 .judge {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.07em;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .judge[data-judge="perfect"] { color: var(--perfect); text-shadow: 0 0 18px rgba(70, 240, 180, 0.35); }
@@ -210,10 +220,13 @@ body {
 .judge[data-judge="breath"] { color: #7cc7ff; }
 
 .note-value {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .panel {
@@ -849,9 +862,9 @@ input[type="range"]:not(.fader):not(.seek) {
   .mode-tabs { width: auto; }
   .tab { min-height: 40px; }
   .btn.small { min-height: 40px; padding: 9px 16px; }
-  .judge-card { gap: 10px; }
-  .judge-row { flex-wrap: wrap; gap: 6px 14px; }
-  .note-value { font-size: 14px; }
+  .judge-card { gap: 8px; }
+  .judge { font-size: 13px; }
+  .note-value { font-size: 12px; }
   .control-row .btn { flex: 1 1 auto; min-height: 44px; }
   .file-btn { min-height: 44px; }
   .check { min-height: 40px; }

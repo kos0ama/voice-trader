@@ -1363,8 +1363,9 @@ function updateHud(now) {
 
   if (fresh) {
     const midi = hzToMidi(latest.hz);
-    const highest = app.highestMidi != null ? ` (最高 ${midiToNoteName(app.highestMidi)})` : '';
-    el.noteValue.textContent = midiToNoteName(midi) + (practice ? highest : '');
+    // 最高音の欄は常に確保しておく（出たり消えたりで幅が変わらないように）
+    const peak = app.highestMidi != null ? midiToNoteName(app.highestMidi) : '--';
+    el.noteValue.textContent = midiToNoteName(midi) + (practice ? ` (最高 ${peak})` : '');
   } else {
     el.noteValue.textContent = '--';
   }
