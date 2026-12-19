@@ -130,6 +130,7 @@ body {
   font-weight: 600;
   padding: 7px 16px;
   border-radius: 999px;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
