@@ -1104,7 +1104,7 @@ function updateTransport() {
   el.seek.disabled = !canPlay;
   if (app.ref) el.seek.max = String(app.ref.duration);
   el.playBtn.setAttribute('aria-label', app.playing ? '一時停止' : '再生');
-  el.micBtn.textContent = app.micRunning ? '停止' : '開始';
+  el.micBtn.textContent = 'マイク';
   el.micBtn.setAttribute('aria-label', app.micRunning ? 'マイク停止' : 'マイク開始');
   el.micBtn.classList.toggle('active', app.micRunning);
   el.playBtn.classList.toggle('playing', app.playing);
