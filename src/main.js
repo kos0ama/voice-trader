@@ -832,7 +832,8 @@ function formatDb(value) {
   const v = clamp(Number(value) || 0, 0, 150);
   if (v === 0) return '-∞ dB';
   const db = v <= 100 ? 40 * Math.log10(v / 100) : (v - 100) / 5;
-  const text = db.toFixed(1).replace(/\.0$/, '');
+  if (Math.abs(db) < 0.5) return '0 dB';
+  const text = db.toFixed(0);
   return `${db > 0 ? '+' : ''}${text} dB`;
 }
 
@@ -1103,7 +1104,8 @@ function updateTransport() {
   el.seek.disabled = !canPlay;
   if (app.ref) el.seek.max = String(app.ref.duration);
   el.playBtn.setAttribute('aria-label', app.playing ? '一時停止' : '再生');
-  el.micBtn.textContent = app.micRunning ? 'マイク停止' : 'マイク開始';
+  el.micBtn.textContent = app.micRunning ? '停止' : '開始';
+  el.micBtn.setAttribute('aria-label', app.micRunning ? 'マイク停止' : 'マイク開始');
   el.micBtn.classList.toggle('active', app.micRunning);
   el.playBtn.classList.toggle('playing', app.playing);
   const hasStems = !!app.ref?.instrumentalBuffer;

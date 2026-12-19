@@ -513,7 +513,7 @@ input[type="range"]:disabled {
   align-items: center;
   gap: 2px;
   width: var(--strip-w);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.3;
   text-align: center;
   color: rgba(200, 235, 235, 0.85);
@@ -544,6 +544,11 @@ input[type="range"]:disabled {
   color: #02201b;
   background: linear-gradient(180deg, #4ee8c4, #1fae96);
   border-color: transparent;
+}
+
+.track-btn.static {
+  color: var(--muted);
+  cursor: default;
 }
 
 /* マイク開始は主要操作なので目立たせる */
