@@ -81,7 +81,6 @@ const el = {
   youtubeUrl: $('youtubeUrl'),
   youtubeLoadBtn: $('youtubeLoadBtn'),
   youtubeCloseBtn: $('youtubeCloseBtn'),
-  youtubeEmbed: $('youtubeEmbed'),
   youtubeFrame: $('youtubeFrame'),
   rangeLabel: $('rangeLabel'),
   status: $('status'),
@@ -1012,6 +1011,7 @@ function switchMode(mode) {
   el.modePractice.classList.toggle('active', mode === 'practice');
   el.modeFree.classList.toggle('active', mode === 'free');
   el.youtubePanel.classList.toggle('hidden', mode !== 'free');
+  syncVideoArea();
   if (mode === 'free') {
     el.trackSub.textContent = 'マイクの音程をリアルタイムに表示します。';
   } else if (app.ref) {
@@ -1551,6 +1551,7 @@ function setVideoSource(blob) {
 
 function loadVideoFile(file) {
   setVideoSource(file);
+  syncVideoArea();
   setStatus('動画を読み込みました。原曲の再生に合わせて映像も同期します。');
 }
 
@@ -1583,16 +1584,25 @@ function loadYouTube() {
     return;
   }
   el.youtubeFrame.src = `https://www.youtube.com/embed/${id}?rel=0`;
-  el.youtubeEmbed.classList.remove('hidden');
   el.youtubeCloseBtn.classList.remove('hidden');
+  syncVideoArea();
   setStatus('YouTube 伴奏を読み込みました。プレイヤーの再生ボタンで開始してください。');
 }
 
 function clearYouTube() {
   el.youtubeFrame.src = '';
-  el.youtubeEmbed.classList.add('hidden');
   el.youtubeCloseBtn.classList.add('hidden');
   el.youtubeUrl.value = '';
+  syncVideoArea();
+}
+
+/** 動画ウインドウに、動画ファイルと YouTube のどちらを出すか決める。 */
+function syncVideoArea() {
+  const showYouTube = app.mode === 'free' && !!el.youtubeFrame.getAttribute('src');
+  el.youtubeFrame.classList.toggle('hidden', !showYouTube);
+  el.video.classList.toggle('hidden', showYouTube);
+  if (showYouTube) el.videoArea.classList.remove('hidden');
+  else if (!el.video.src) el.videoArea.classList.add('hidden');
 }
 
 // ------------------------------------------------------------------------ イベント

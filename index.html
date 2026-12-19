@@ -39,21 +39,6 @@
       </div>
     </section>
 
-    <section id="youtubePanel" class="panel youtube-panel hidden" aria-label="YouTube 伴奏">
-      <div class="youtube-head">
-        <span class="card-label">YouTube 伴奏でリアルタイム判定</span>
-        <button id="youtubeCloseBtn" class="btn ghost small hidden" type="button">別の伴奏を選ぶ</button>
-      </div>
-      <div class="control-row">
-        <input id="youtubeUrl" class="text-input" type="url" placeholder="YouTube の URL を貼り付け" aria-label="YouTube の URL">
-        <button id="youtubeLoadBtn" class="btn ghost" type="button">読み込む</button>
-      </div>
-      <div id="youtubeEmbed" class="youtube-embed hidden">
-        <iframe id="youtubeFrame" title="YouTube 伴奏" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
-      </div>
-      <p class="save-hint">YouTube の音は保存しません。伴奏に合わせて歌うと、あなたの音程の安定度を判定します（原曲の音符がなくても判定できます）。</p>
-    </section>
-
     <section class="cards">
       <div class="card score-card">
         <div class="card-label" id="scoreLabel">音程一致度</div>
@@ -114,6 +99,7 @@
 
     <section id="videoArea" class="panel video-area hidden">
       <video id="video" class="singer-video" muted playsinline></video>
+      <iframe id="youtubeFrame" class="youtube-frame hidden" title="YouTube 伴奏" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
     </section>
 
     <section id="mixerPanel" class="panel mixer-panel" aria-label="ミキサー">
@@ -183,6 +169,13 @@
           <button id="autoRangeBtn" class="track-btn active" type="button" aria-pressed="true">音域幅</button>
         </div>
       </div>
+    </section>
+
+    <section id="youtubePanel" class="youtube-bar hidden" aria-label="YouTube 伴奏">
+      <span class="card-label">YouTube 伴奏</span>
+      <input id="youtubeUrl" class="text-input" type="url" placeholder="YouTube の URL を貼り付け" aria-label="YouTube の URL">
+      <button id="youtubeLoadBtn" class="btn ghost" type="button">読み込む</button>
+      <button id="youtubeCloseBtn" class="btn ghost hidden" type="button">別の伴奏を選ぶ</button>
     </section>
 
     <section class="controls">
