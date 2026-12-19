@@ -1618,13 +1618,7 @@ el.harmonyFader.addEventListener('input', () => {
 const MIXER_DEFAULTS = { mix: 100, vocals: 100, instrumental: 100, harmony: 100 };
 
 el.resetBtn.addEventListener('click', () => {
-  pausePlayback();
-  resetSession();
-  app.playPos = 0;
-  app.lastFreeT = 0;
-  if (el.video.src) el.video.currentTime = 0;
-
-  // すべてのフェーダーを初期値に戻す
+  // 再生は止めずに、フェーダーだけ初期値に戻す
   for (const [track, value] of Object.entries(MIXER_DEFAULTS)) setMixer(track, value);
   app.parts = { lead: true, harmony: true, instrumental: true };
   app.partLevels = { lead: 100, harmony: 100, instrumental: 100 };
